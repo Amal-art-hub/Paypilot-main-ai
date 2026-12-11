@@ -1,5 +1,8 @@
 import { ValidationError } from '@paypilot/shared';
 
+const STANDARD_HOURS_PER_DAY = 8;
+const DEFAULT_OVERTIME_MULTIPLIER = 1.5;
+
 export interface PayrollCalculationInput {
   basic: number;
   hra: number;
@@ -21,77 +24,76 @@ export interface PayrollCalculationResult {
   netSalary: number;
 }
 
-export function calculatePayroll(input: PayrollCalculationInput): PayrollCalculationResult {
+/** Rounds a currency figure to 2 decimal places (paise precision). */
+function roundCurrency(value: number): number {
+  return Math.round((value + Number.EPSILON) * 100) / 100;
+}
+
+function assertNonNegativeFinite(value: unknown, fieldName: string): void {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+    throw new ValidationError(`${fieldName} must be a non-negative finite number`);
+  }
+}
+
+function validatePayrollInput(input: PayrollCalculationInput): void {
   if (!input || typeof input !== 'object') {
     throw new ValidationError('Payroll input is required');
   }
 
-  const {
-    basic,
-    hra,
-    allowances,
-    deductions,
-    workingDays,
-    presentDays,
-    overtimeHours,
-    overtimeRatePerHour,
-  } = input;
-
-  const requiredNumbers = [
-    basic,
-    hra,
-    allowances,
-    deductions,
-    workingDays,
-    presentDays,
-    overtimeHours,
+  const nonNegativeFields: Array<keyof PayrollCalculationInput> = [
+    'basic',
+    'hra',
+    'allowances',
+    'deductions',
+    'presentDays',
+    'overtimeHours',
   ];
-  if (requiredNumbers.some((v) => typeof v !== 'number' || !Number.isFinite(v))) {
-    throw new ValidationError('All payroll numeric fields must be finite numbers');
+
+  for (const field of nonNegativeFields) {
+    assertNonNegativeFinite(input[field], field);
+  }
+
+  if (input.overtimeRatePerHour !== undefined) {
+    assertNonNegativeFinite(input.overtimeRatePerHour, 'overtimeRatePerHour');
   }
 
   if (
-    overtimeRatePerHour !== undefined &&
-    (typeof overtimeRatePerHour !== 'number' ||
-      !Number.isFinite(overtimeRatePerHour) ||
-      overtimeRatePerHour < 0)
+    typeof input.workingDays !== 'number' ||
+    !Number.isFinite(input.workingDays) ||
+    input.workingDays <= 0
   ) {
-    throw new ValidationError('overtimeRatePerHour must be a non-negative finite number');
+    throw new ValidationError('workingDays must be a finite number greater than zero');
   }
 
-  if (basic < 0 || hra < 0 || allowances < 0 || deductions < 0 || overtimeHours < 0) {
-    throw new ValidationError(
-      'Salary components, deductions, and overtimeHours cannot be negative',
-    );
+  if (input.presentDays > input.workingDays) {
+    throw new ValidationError('presentDays cannot exceed workingDays');
   }
+}
 
-  if (workingDays <= 0) {
-    throw new ValidationError('workingDays must be greater than zero');
-  }
-
-  if (presentDays < 0 || presentDays > workingDays) {
-    throw new ValidationError('presentDays must be between 0 and workingDays');
-  }
-
-  const attendanceFactor = presentDays / workingDays;
-  const round2 = (value: number): number => Math.round((value + Number.EPSILON) * 100) / 100;
-
-  const proratedBasic = round2(basic * attendanceFactor);
-  const proratedHra = round2(hra * attendanceFactor);
-  const proratedAllowances = round2(allowances * attendanceFactor);
-
+function computeOvertimePay(input: PayrollCalculationInput): number {
   const hourlyRate =
-    overtimeRatePerHour !== undefined ? overtimeRatePerHour : (basic / workingDays / 8) * 1.5;
-  const overtimePay = round2(overtimeHours * hourlyRate);
+    input.overtimeRatePerHour ??
+    (input.basic / input.workingDays / STANDARD_HOURS_PER_DAY) * DEFAULT_OVERTIME_MULTIPLIER;
 
-  const grossSalary = round2(proratedBasic + proratedHra + proratedAllowances + overtimePay);
-  const roundedDeductions = round2(deductions);
+  return roundCurrency(input.overtimeHours * hourlyRate);
+}
 
-  if (roundedDeductions > grossSalary) {
+/** Calculates prorated monthly earnings, overtime pay, and net salary for an employee. */
+export function calculatePayroll(input: PayrollCalculationInput): PayrollCalculationResult {
+  validatePayrollInput(input);
+
+  const attendanceFactor = input.presentDays / input.workingDays;
+  const proratedBasic = roundCurrency(input.basic * attendanceFactor);
+  const proratedHra = roundCurrency(input.hra * attendanceFactor);
+  const proratedAllowances = roundCurrency(input.allowances * attendanceFactor);
+  const overtimePay = computeOvertimePay(input);
+
+  const grossSalary = roundCurrency(proratedBasic + proratedHra + proratedAllowances + overtimePay);
+  const deductions = roundCurrency(input.deductions);
+
+  if (deductions > grossSalary) {
     throw new ValidationError('Deductions cannot exceed gross salary');
   }
-
-  const netSalary = round2(grossSalary - roundedDeductions);
 
   return {
     proratedBasic,
@@ -99,7 +101,7 @@ export function calculatePayroll(input: PayrollCalculationInput): PayrollCalcula
     proratedAllowances,
     overtimePay,
     grossSalary,
-    deductions: roundedDeductions,
-    netSalary,
+    deductions,
+    netSalary: roundCurrency(grossSalary - deductions),
   };
 }
