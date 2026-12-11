@@ -13,15 +13,15 @@ Copy this block for each entry.
 ```md
 ### <date> – <short title>
 
-- **Tool:** 
+- **Tool:**
 - **Category:** code generation | test cases | edge cases | architecture | code review | refactoring | prompt optimization | automation
-- **Prompt (v1):** 
+- **Prompt (v1):**
 - **Prompt (v2, optimized):** _(if improved)_
-- **AI output (summary):** 
+- **AI output (summary):**
 - **Validation:** how I checked it (ran tests, read the code, compared with docs...)
-- **Accepted:** 
-- **Rejected / changed, and why:** 
-- **Result:** 
+- **Accepted:**
+- **Rejected / changed, and why:**
+- **Result:**
 ```
 
 ---
@@ -42,13 +42,13 @@ Copy this block for each entry.
 
 ## Prompt optimization examples
 
-| Version | Prompt | Problem / improvement |
-|---|---|---|
-| v1 | "Write tests for payroll" | Too vague: generic tests, no edge cases |
-| v2 | "Role: senior QA for payroll. Context: `calculatePayroll(input)` rules... Task: 15 edge cases as a table (case, input, expected, why). Constraints: INR, 2 decimals, net never negative." | Specific, checkable output |
+| Version | Prompt                                                                                                                                                                                    | Problem / improvement                   |
+| ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| v1      | "Write tests for payroll"                                                                                                                                                                 | Too vague: generic tests, no edge cases |
+| v2      | "Role: senior QA for payroll. Context: `calculatePayroll(input)` rules... Task: 15 edge cases as a table (case, input, expected, why). Constraints: INR, 2 decimals, net never negative." | Specific, checkable output              |
 
 ## AI code review log
 
-| File | AI suggestion | Decision | Reason |
-|---|---|---|---|
-| | | Applied / Rejected / Modified | |
+| File | AI suggestion | Decision                      | Reason |
+| ---- | ------------- | ----------------------------- | ------ |
+|      |               | Applied / Rejected / Modified |        |

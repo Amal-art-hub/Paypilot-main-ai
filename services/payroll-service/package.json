@@ -9,7 +9,7 @@
     "build": "tsc -p tsconfig.json",
     "start": "node dist/server.js",
     "test": "echo \"No tests yet (Day 3)\"",
-    "lint": "echo \"Lint not configured yet (Day 2)\"",
+    "lint": "eslint src",
     "check-types": "tsc -p tsconfig.json --noEmit"
   },
   "devDependencies": {
@@ -17,7 +17,8 @@
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.12",
     "tsx": "^4.23.15",
-    "typescript": "^7.0.2"
+    "typescript": "~6.0.3",
+    "@repo/eslint-config": "*"
   },
   "dependencies": {
     "@paypilot/shared": "^1.0.0",

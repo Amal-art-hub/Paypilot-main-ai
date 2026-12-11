@@ -9,11 +9,11 @@ The project spec originally recommended a modular monolith. The course requireme
 
 ## Options considered
 
-| Option | Pros | Cons |
-|---|---|---|
-| Modular monolith | Simple deploy, no network calls, easy transactions | Harder to show service boundaries; AI workload scales with the API |
-| **4 services + gateway (chosen)** | Clear domain ownership, AI service scales independently, matches the course goal | Network calls, distributed data, more setup |
-| 10 services (one per module) | Maximum isolation | Far too much overhead for a small team; many services would be tiny |
+| Option                            | Pros                                                                             | Cons                                                                |
+| --------------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| Modular monolith                  | Simple deploy, no network calls, easy transactions                               | Harder to show service boundaries; AI workload scales with the API  |
+| **4 services + gateway (chosen)** | Clear domain ownership, AI service scales independently, matches the course goal | Network calls, distributed data, more setup                         |
+| 10 services (one per module)      | Maximum isolation                                                                | Far too much overhead for a small team; many services would be tiny |
 
 ## AI input
 
