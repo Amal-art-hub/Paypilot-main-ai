@@ -35,8 +35,8 @@ write(
         dev: 'tsx watch src/server.ts',
         build: 'tsc -p tsconfig.json',
         start: 'node dist/server.js',
-        test: 'echo "No tests yet"',
-        lint: 'eslint src',
+        test: 'jest',
+        lint: 'eslint src tests',
         'check-types': 'tsc -p tsconfig.json --noEmit',
       },
       dependencies: {
@@ -49,7 +49,12 @@ write(
         '@repo/eslint-config': '*',
         '@types/cors': '^2.8.19',
         '@types/express': '^5.0.6',
+        '@types/jest': '^30.0.0',
         '@types/node': '^26.6.12',
+        jest: '^30.3.0',
+        supertest: '^7.2.2',
+        '@types/supertest': '^7.2.3',
+        'ts-jest': '^29.4.6',
         tsx: '^4.23.15',
         typescript: '~6.0.3',
       },
@@ -141,7 +146,57 @@ export const getHealth = (_req: Request, res: Response): void => {
 `,
 );
 
-for (const empty of ['src/services/.gitkeep', 'src/models/.gitkeep', 'tests/.gitkeep']) {
+write(
+  'jest.config.cjs',
+  `/** @type {import('jest').Config} */
+module.exports = {
+  preset: 'ts-jest',
+  testEnvironment: 'node',
+  roots: ['<rootDir>/tests'],
+  testMatch: ['**/*.test.ts'],
+  transform: {
+    '^.+\\\\.tsx?$': [
+      'ts-jest',
+      {
+        tsconfig: {
+          rootDir: '.',
+          isolatedModules: true,
+          types: ['node', 'jest'],
+        },
+      },
+    ],
+  },
+};
+`,
+);
+
+write(
+  'tests/health.test.ts',
+  `import request from 'supertest';
+import app from '../src/app';
+
+describe('${name} health endpoints', () => {
+  it('GET /health returns 200 and service status', async () => {
+    const res = await request(app).get('/health');
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({
+      status: 'ok',
+      service: '${name}',
+    });
+    expect(typeof res.body.timestamp).toBe('string');
+  });
+
+  it('GET /unknown-route returns 404', async () => {
+    const res = await request(app).get('/unknown-route');
+
+    expect(res.status).toBe(404);
+  });
+});
+`,
+);
+
+for (const empty of ['src/services/.gitkeep', 'src/models/.gitkeep']) {
   write(empty, '');
 }
 
