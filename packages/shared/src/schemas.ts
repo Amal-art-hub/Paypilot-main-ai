@@ -16,3 +16,25 @@ export const loginSchema = z.object({
   password: z.string().min(1),
 });
 export type LoginInput = z.infer<typeof loginSchema>;
+
+export const createEmployeeSchema = z.object({
+  name: z.string().trim().min(2).max(100),
+  email: z.string().trim().toLowerCase().email(),
+  department: z.string().trim().min(2).max(100),
+  designation: z.string().trim().min(2).max(100),
+});
+export type CreateEmployeeInput = z.infer<typeof createEmployeeSchema>;
+
+export const recordAttendanceSchema = z
+  .object({
+    employeeId: z.string().trim().min(1),
+    month: z.string().regex(/^\d{4}-\d{2}$/, 'Month must be in YYYY-MM format'),
+    workingDays: z.number().int().positive().max(31),
+    presentDays: z.number().min(0).max(31),
+    overtimeHours: z.number().min(0).max(300),
+  })
+  .refine((data) => data.presentDays <= data.workingDays, {
+    message: 'presentDays cannot exceed workingDays',
+    path: ['presentDays'],
+  });
+export type RecordAttendanceInput = z.infer<typeof recordAttendanceSchema>;
