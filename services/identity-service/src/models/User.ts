@@ -1,0 +1,25 @@
+import mongoose, { Schema, type Document, type Types } from 'mongoose';
+import { ROLES, type Role } from '@paypilot/shared';
+
+export interface UserDocument extends Document {
+  companyId: Types.ObjectId;
+  name: string;
+  email: string;
+  passwordHash: string;
+  role: Role;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const userSchema = new Schema<UserDocument>(
+  {
+    companyId: { type: Schema.Types.ObjectId, ref: 'Company', required: true, index: true },
+    name: { type: String, required: true, trim: true },
+    email: { type: String, required: true, unique: true, lowercase: true, trim: true },
+    passwordHash: { type: String, required: true },
+    role: { type: String, enum: ROLES, default: 'COMPANY_ADMIN' },
+  },
+  { timestamps: true },
+);
+
+export const User = mongoose.model<UserDocument>('User', userSchema);
