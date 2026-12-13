@@ -38,3 +38,22 @@ export const recordAttendanceSchema = z
     path: ['presentDays'],
   });
 export type RecordAttendanceInput = z.infer<typeof recordAttendanceSchema>;
+
+export const upsertSalaryStructureSchema = z.object({
+  employeeId: z.string().trim().min(1),
+  basic: z.number().min(0),
+  hra: z.number().min(0),
+  allowances: z.number().min(0),
+  deductions: z.number().min(0),
+});
+export type UpsertSalaryStructureInput = z.infer<typeof upsertSalaryStructureSchema>;
+
+export const generatePayrollSchema = z.object({
+  employeeId: z.string().trim().min(1),
+  month: z.string().regex(/^\d{4}-\d{2}$/, 'Month must be in YYYY-MM format'),
+  workingDays: z.number().int().positive().max(31),
+  presentDays: z.number().min(0).max(31),
+  overtimeHours: z.number().min(0).max(300),
+  overtimeRatePerHour: z.number().min(0).optional(),
+});
+export type GeneratePayrollInput = z.infer<typeof generatePayrollSchema>;
