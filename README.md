@@ -1,159 +1,55 @@
-# Turborepo starter
+# PayPilot — AI-Powered Payroll Risk & Workforce Intelligence Platform
 
-This Turborepo starter is maintained by the Turborepo core team.
+A Turborepo monorepo of Node.js, Express, and TypeScript microservices for company multi-tenancy, workforce management, deterministic payroll calculation, and AI-assisted payroll auditing.
 
-## Using this example
+## Repository Layout
 
-Run the following command:
+| Path                               | Purpose                                                          | Port   |
+| ---------------------------------- | ---------------------------------------------------------------- | ------ |
+| `apps/web`                         | React + Vite frontend                                            | `5173` |
+| `apps/api-gateway`                 | Single HTTP entry point & health check                           | `4000` |
+| `services/identity-service`        | Company registration, login, JWT issuance, RBAC                  | `4001` |
+| `services/workforce-service`       | Employee directory and monthly attendance tracking               | `4002` |
+| `services/payroll-service`         | Salary structures, `calculatePayroll` engine, payroll generation | `4003` |
+| `services/ai-intelligence-service` | AI anomaly audit & copilot (scaffolded)                          | `4004` |
+| `packages/shared`                  | Shared roles, error classes, Zod schemas, JSON logger            | —      |
+| `packages/tsconfig`                | Shared `tsconfig.base.json`                                      | —      |
+| `packages/eslint-config`           | Shared ESLint v10 + `typescript-eslint` config                   | —      |
+| `tests/integration`                | Cross-service end-to-end integration tests                       | —      |
+| `scripts/new-service.mjs`          | CLI generator to scaffold new microservices                      | —      |
 
-```sh
-npx create-turbo@latest
+See [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md), [docs/adr/001-microservices-monorepo.md](./docs/adr/001-microservices-monorepo.md), and [docs/AI_USAGE.md](./docs/AI_USAGE.md).
+
+## Getting Started
+
+```powershell
+npm install
+npm run build -w packages/shared
 ```
 
-## What's inside?
+### Run all services and frontend in development
 
-This Turborepo includes the following packages/apps:
-
-### Apps and Packages
-
-- `docs`: a [Next.js](https://nextjs.org/) app
-- `web`: another [Next.js](https://nextjs.org/) app
-- `@repo/ui`: a stub React component library shared by both `web` and `docs` applications
-- `@repo/eslint-config`: `eslint` configurations (includes `@next/eslint-plugin-next` and `eslint-config-prettier`)
-- `@repo/typescript-config`: `tsconfig.json`s used throughout the monorepo
-
-Each package/app is 100% [TypeScript](https://www.typescriptlang.org/).
-
-### Utilities
-
-This Turborepo has some additional tools already setup for you:
-
-- [TypeScript](https://www.typescriptlang.org/) for static type checking
-- [ESLint](https://eslint.org/) for code linting
-- [Prettier](https://prettier.io) for code formatting
-
-### Build
-
-To build all apps and packages, run the following command:
-
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed (recommended):
-
-```sh
-cd my-turborepo
-turbo build
+```powershell
+npm run dev
 ```
 
-Without global `turbo`, use your package manager:
+### Run checks & tests
 
-```sh
-cd my-turborepo
-npx turbo build
-npm exec turbo build
-npm exec turbo build
+```powershell
+# Unit & Supertest API tests across all 5 services
+npm test
+
+# Cross-service integration test (Register → Login → Employee → Attendance → Salary → Payroll)
+npm run test:integration
+
+# Lint, type-check, and build via Turborepo
+npm run lint
+npm run check-types
+npm run build
 ```
 
-You can build a specific package by using a [filter](https://turborepo.dev/docs/crafting-your-repository/running-tasks#using-filters):
+### Scaffold a new microservice
 
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed:
-
-```sh
-turbo build --filter=docs
+```powershell
+node scripts/new-service.mjs <service-name> <port>
 ```
-
-Without global `turbo`:
-
-```sh
-npx turbo build --filter=docs
-npm exec turbo build --filter=docs
-npm exec turbo build --filter=docs
-```
-
-### Develop
-
-To develop all apps and packages, run the following command:
-
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed (recommended):
-
-```sh
-cd my-turborepo
-turbo dev
-```
-
-Without global `turbo`, use your package manager:
-
-```sh
-cd my-turborepo
-npx turbo dev
-npm exec turbo dev
-npm exec turbo dev
-```
-
-You can develop a specific package by using a [filter](https://turborepo.dev/docs/crafting-your-repository/running-tasks#using-filters):
-
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed:
-
-```sh
-turbo dev --filter=web
-```
-
-Without global `turbo`:
-
-```sh
-npx turbo dev --filter=web
-npm exec turbo dev --filter=web
-npm exec turbo dev --filter=web
-```
-
-### Remote Caching
-
-> [!TIP]
-> Vercel Remote Cache is free for all plans. Get started today at [vercel.com](https://vercel.com/signup?utm_source=remote-cache-sdk&utm_campaign=free_remote_cache).
-
-Turborepo can use a technique known as [Remote Caching](https://turborepo.dev/docs/core-concepts/remote-caching) to share cache artifacts across machines, enabling you to share build caches with your team and CI/CD pipelines.
-
-By default, Turborepo will cache locally. To enable Remote Caching you will need an account with Vercel. If you don't have an account you can [create one](https://vercel.com/signup?utm_source=turborepo-examples), then enter the following commands:
-
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed (recommended):
-
-```sh
-cd my-turborepo
-turbo login
-```
-
-Without global `turbo`, use your package manager:
-
-```sh
-cd my-turborepo
-npx turbo login
-npm exec turbo login
-npm exec turbo login
-```
-
-This will authenticate the Turborepo CLI with your [Vercel account](https://vercel.com/docs/concepts/personal-accounts/overview).
-
-Next, you can link your Turborepo to your Remote Cache by running the following command from the root of your Turborepo:
-
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed:
-
-```sh
-turbo link
-```
-
-Without global `turbo`:
-
-```sh
-npx turbo link
-npm exec turbo link
-npm exec turbo link
-```
-
-## Useful Links
-
-Learn more about the power of Turborepo:
-
-- [Tasks](https://turborepo.dev/docs/crafting-your-repository/running-tasks)
-- [Caching](https://turborepo.dev/docs/crafting-your-repository/caching)
-- [Remote Caching](https://turborepo.dev/docs/core-concepts/remote-caching)
-- [Filtering](https://turborepo.dev/docs/crafting-your-repository/running-tasks#using-filters)
-- [Configuration Options](https://turborepo.dev/docs/reference/configuration)
-- [CLI Usage](https://turborepo.dev/docs/reference/command-line-reference)

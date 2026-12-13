@@ -17,3 +17,4 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx turbo lint check-types build test --ui=stream
+      - run: npm run test:integration
