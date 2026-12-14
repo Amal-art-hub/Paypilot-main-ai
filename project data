@@ -1,542 +1,114 @@
-Step 1: ആവശ്യമുള്ള Packages install ചെയ്യുക (Root folder-ൽ നിന്ന്)
+1. Project & Architecture Questions
+Q1. Explain your project in 30 seconds.
+
+Answer: PayPilot is an AI-Powered Payroll Risk and Workforce Intelligence Platform built as a Turborepo monorepo using Node.js, Express, TypeScript, and MongoDB. It solves three common HR/finance problems: managing employees and monthly attendance, automating deterministic payroll calculations, and auditing payroll runs for anomalies (like unapproved salary spikes or duplicate payments) with AI explanations. Right now in Week 1, I've completed the monorepo foundation, code quality automation, and the core backend flow across Identity, Workforce, and Payroll services with 46 passing tests.
+
+Q2. Why did you choose 4 domain services + 1 API Gateway instead of a modular monolith or 10 microservices?
+
+Answer: We analyzed three options in docs/adr/001-microservices-monorepo.md:
+
+10 services (one per module): Too much overhead for one developer; several services would be tiny wrappers.
+Modular monolith: Simpler initially, but harder to isolate AI/LLM workloads and show independent service boundaries.
+4 domain services + API Gateway (chosen): Clean domain ownership — identity-service (auth & tenants), workforce-service (employees & attendance), payroll-service (salary & calculation), and ai-intelligence-service (audit & copilot) — behind api-gateway (:4000).
+Q3. What is the difference between npm workspaces and Turborepo in your repo?
+
+Answer:
+
+npm workspaces (apps/*, services/*, packages/*) manage dependencies and link local packages like @paypilot/shared using one root node_modules and package-lock.json.
+Turborepo (turbo.json) runs tasks (build, lint, check-types, dev) across those workspaces in the right order (e.g., building @paypilot/shared first via ^build) and caches results so unchanged packages aren't re-run.
+Q4. Why is app.ts separated from server.ts in every service?
+
+Answer: app.ts configures and exports the Express app (middleware, routes, error handler) without calling app.listen(). server.ts connects to MongoDB and starts the HTTP server on its port (4000–4004). Keeping them separate lets Supertest import app directly in Jest tests without opening a port or hitting port conflicts.
+
+Q5. How do you enforce multi-tenancy (company data isolation)?
+
+Answer: Every company gets a unique companyId at registration (POST /auth/register). That companyId and the user's role are signed inside the JWT. In workforce-service and payroll-service, requireAuth decodes the JWT into req.user, and controllers always read req.user.companyId — never from req.body. Every MongoDB query filters by companyId, and our tests prove Company B receives 0 records when querying Company A's data.
+
+2. Testing, Supertest & TDD Questions
+Q6. Walk me through how you implemented calculatePayroll using TDD.
+
+Answer: I followed the Red → Green → Refactor cycle with separate git commits as proof:
+
+Red (5d3de51): Created a stub function throwing 'Not implemented' and wrote 12 unit tests in services/payroll-service/tests/payrollCalculator.test.ts covering full-month pay, proration (presentDays / workingDays), 1.5× overtime, 2-decimal rounding, and failure cases (negative salary, workingDays <= 0, presentDays > workingDays, NaN/missing fields, deductions > grossSalary). Verified all 12 failed.
+Green (0f9344b): Implemented the logic so all 14 tests in payroll-service passed.
+Refactor (c0aaafe): Extracted roundCurrency, assertNonNegativeFinite, validatePayrollInput, and computeOvertimePay with named constants (STANDARD_HOURS_PER_DAY, DEFAULT_OVERTIME_MULTIPLIER) while keeping the public signature and all tests green.
+Q7. Why didn't you clamp netSalary to 0 when deductions > grossSalary?
+
+Answer: Because silently returning 0 hides bad payroll data. In a financial system, deductions exceeding gross salary is an invalid state that Finance must investigate, so calculatePayroll throws a ValidationError (400 Bad Request).
+
+Q8. What is the difference between your unit tests, API tests, and integration test?
+
+Answer:
+
+Unit tests (payrollCalculator.test.ts, auth.helpers.test.ts) test pure functions in isolation (rounding, password hashing, JWT sign/verify, RBAC middleware) with no DB.
+API tests (auth.api.test.ts, workforce.api.test.ts, payroll.api.test.ts) use Supertest + mongodb-memory-server to test one service's HTTP routes and status codes (200, 201, 400, 401, 403, 404, 409).
+Integration test (tests/integration/payrollFlow.test.ts) connects all 3 Express apps (identity, workforce, payroll) to one in-memory MongoDB and runs the full user journey with a real JWT issued by /auth/login: Register → Login → Create Employee → Record Attendance → Fetch Attendance → Set Salary → Generate Payroll (netSalary: 50500) → Verify stored payroll.
+Q9. Why did you use mongodb-memory-server instead of your local MongoDB for tests?
+
+Answer: Tests must be fast, isolated, and reproducible on any machine or CI runner (like GitHub Actions) without pre-seeding or polluting a real database. mongodb-memory-server spins up a clean temporary MongoDB instance per test suite and tears it down afterward.
+
+Q10. What real testing bug did you hit with Mongoose 9 and Jest, and how did you fix it?
+
+Answer: Mongoose 9's MongoDB v7 driver uses dynamic import() internally for runtime metadata, which Jest's VM sandbox blocked (Missing required sub-document 'driver', caused by ERR_VM_DYNAMIC_IMPORT_CALLBACK_MISSING_FLAG). I fixed it by running Jest with node --experimental-vm-modules and setting MONGOMS_DOWNLOAD_DIR in jest.config.cjs so all workspaces reuse one cached MongoDB binary.
+
+3. Code Quality, Tooling & Automation Questions
+Q11. How do you ensure code quality across all 5 services automatically?
+
+Answer:
+
+Shared ESLint (packages/eslint-config/base.js): Uses ESLint v10 + typescript-eslint, Node/Jest globals, and @typescript-eslint/no-unused-vars (ignoring _-prefixed args).
+Prettier (.prettierrc + .prettierignore): Enforces one consistent code style.
+Husky + lint-staged (.husky/pre-commit): Automatically formats staged files and runs npx turbo lint check-types before every commit — blocking bad code from entering git.
+Commitlint (.husky/commit-msg): Enforces Conventional Commits (feat:, test:, refactor:, chore:, docs:).
+GitHub Actions (.github/workflows/ci.yml): Runs lint, check-types, build, service test, and npm run test:integration on pushes and PRs.
+Q12. How did you automate repetitive tasks?
+
+Answer: I created scripts/new-service.mjs. Running node scripts/new-service.mjs <service-name> <port> generates a complete new microservice folder under services/ with package.json, tsconfig.json, eslint.config.mjs, jest.config.cjs, .env.example, src/app.ts, src/server.ts, /health route/controller, and Supertest health tests.
+
+4. AI Usage, Prompt Optimization & Critical Thinking Questions
+Q13. Give an example where you did NOT blindly trust AI output.
+
+Answer: I caught several issues by verifying outputs instead of trusting them:
+
+Duplicate folders: AI's initial example command placed 4 services under apps/ instead of services/, and root workspaces didn't list services/*. I caught and deleted the duplicates and fixed package.json.
+ESLint onlyWarn & Babel parser: The starter base.js used eslint-plugin-only-warn (which would stop Husky from blocking errors) and @babel/eslint-parser (which gave 40 false errors on TypeScript interface/type). I replaced it with typescript-eslint and aligned typescript to ~6.0.3 after catching a ts-api-utils crash with typescript@7.0.2.
+Middleware scoping bug: Mounting router.use(requireAuth) at / in workforce-service caused unknown routes to return 401 instead of 404. Running health.test.ts caught it immediately, and I scoped auth to /employees and /attendance.
+Over-engineering rejected: Rejected splitting into 10 microservices and Kafka in favor of 4 domain services + BullMQ/Redis.
+Q14. Show how you optimized a prompt.
+
+Answer:
+
+v1 (weak): "Write tests for payroll" → produced generic happy-path tests and missed edge cases.
+v2 (optimized): Added Role (Senior QA for Indian payroll), Context (calculatePayroll signature & 1.5× overtime rule), Task (15 edge cases as a table: Case | Input | Expected | Why), and Constraints (INR 2-decimal rounding, never negative net salary, reject presentDays > workingDays and deductions > grossSalary). I then manually validated each suggested case — accepting proration/rounding cases and rejecting silent clamping to 0.
+Q15. Explain the Request Flow when HR adds an employee (POST /employees).
+
+Answer:
+
+Request enters workforce-service/src/app.ts (cors() → express.json() → workforceRouter).
+workforce.routes.ts triggers requireAuth (auth.middleware.ts), which verifies the Bearer JWT and attaches req.user = { userId, companyId, role }.
+requireRole('COMPANY_ADMIN', 'HR_MANAGER') checks permissions (403 if EMPLOYEE).
+createEmployeeHandler (workforce.controller.ts) validates req.body with createEmployeeSchema from @paypilot/shared (400 if invalid).
+createEmployee (workforce.service.ts) checks for duplicate email within companyId (409 if found), saves to MongoDB via Employee model, and returns 201. Any thrown AppError goes to errorHandler (error.middleware.ts).
+Q16. What is NOT built yet, and what is your plan next?
+
+Answer: Week 1 focused on the monorepo, quality tooling, tests, and the core backend loop (Identity → Workforce → Payroll). Next, I will wire apps/api-gateway (:4000) to proxy routes to the services and build the React UI pages in apps/web in vertical slices (starting with Register/Login, Employees/Attendance, and Payroll), followed by Admin User Invites, ai-intelligence-service (anomaly detection & explanations), Leave Management, and Payslips.
+
+5. Quick Live Demo Checklist for the 17th
+Show structure & docs: apps/, services/, packages/shared, docs/ARCHITECTURE.md, docs/adr/001-microservices-monorepo.md, docs/AI_USAGE.md.
+Show TDD git history:
 powershell
-
-
-npm install mongoose bcryptjs jsonwebtoken -w services/identity-service
-npm install -D @types/bcryptjs @types/jsonwebtoken mongodb-memory-server -w services/identity-service
-എന്തിന്?
-
-mongoose: MongoDB-യിൽ Company, User data save ചെയ്യാനും read ചെയ്യാനും.
-bcryptjs: Password plain text ആയി save ചെയ്യാതെ secure hash ആക്കി മാറ്റാൻ.
-jsonwebtoken: Login വിജയിച്ചാൽ user-ക്ക് ഒരു digital pass (JWT token) കൊടുക്കാൻ.
-mongodb-memory-server: Test run ചെയ്യുമ്പോൾ real MongoDB server ഇല്ലാതെ memory-ൽ താൽക്കാലിക database ഉണ്ടാക്കാൻ.
-Step 2: Utils ഉണ്ടാക്കുക (password.ts & jwt.ts)
-File 1: services/identity-service/src/utils/password.ts
-എന്തിന്? User-ന്റെ password encrypt (hash) ചെയ്യാനും, login സമയത്ത് അത് ശരിയാണോ എന്ന് check ചെയ്യാനും.
-
-ts
-
-
-import bcrypt from 'bcryptjs';
-const SALT_ROUNDS = 10;
-export async function hashPassword(plainPassword: string): Promise<string> {
-  return bcrypt.hash(plainPassword, SALT_ROUNDS);
-}
-export async function comparePassword(
-  plainPassword: string,
-  hashedPassword: string,
-): Promise<boolean> {
-  return bcrypt.compare(plainPassword, hashedPassword);
-}
-File 2: services/identity-service/src/utils/jwt.ts
-എന്തിന്? User-ന്റെ userId, companyId, role എന്നിവ ചേർത്ത് JWT token ഉണ്ടാക്കാനും, പിന്നീട് വരുന്ന requests-ൽ token valid ആണോ എന്ന് verify ചെയ്യാനും.
-
-ts
-
-
-import jwt from 'jsonwebtoken';
-import { UnauthorizedError, type AuthTokenPayload } from '@paypilot/shared';
-function getJwtSecret(): string {
-  return process.env.JWT_SECRET || 'paypilot-dev-secret';
-}
-export function signAccessToken(payload: AuthTokenPayload): string {
-  return jwt.sign(payload, getJwtSecret(), { expiresIn: '1h' });
-}
-export function verifyAccessToken(token: string): AuthTokenPayload {
-  try {
-    const decoded = jwt.verify(token, getJwtSecret());
-    if (typeof decoded === 'string' || !decoded.userId || !decoded.companyId || !decoded.role) {
-      throw new UnauthorizedError('Invalid token payload');
-    }
-    return {
-      userId: String(decoded.userId),
-      companyId: String(decoded.companyId),
-      role: decoded.role,
-    };
-  } catch (err) {
-    if (err instanceof UnauthorizedError) {
-      throw err;
-    }
-    throw new UnauthorizedError('Invalid or expired token');
-  }
-}
-(കുറിപ്പ്: 
-turbo.json
--ലെ "globalPassThroughEnv"-ൽ ["PORT", "JWT_SECRET", "MONGO_URI"] ചേർത്താൽ Turbo warning വരില്ല.)
-
-Step 3: Middlewares ഉണ്ടാക്കുക (RBAC + Error Handler)
-File 3: services/identity-service/src/middlewares/rbac.middleware.ts
-എന്തിന്?
-
-requireAuth: Request-ൽ valid JWT token ഉണ്ടോ എന്ന് check ചെയ്യും. ഇല്ലെങ്കിൽ 401 Unauthorized തരും.
-requireRole: ആ user-ന് ആ route ഉപയോഗിക്കാനുള്ള permission (ഉദാ: COMPANY_ADMIN അല്ലെങ്കിൽ HR_MANAGER) ഉണ്ടോ എന്ന് check ചെയ്യും. ഇല്ലെങ്കിൽ 403 Forbidden തരും.
-ts
-
-
-import type { NextFunction, Request, Response } from 'express';
-import { ForbiddenError, UnauthorizedError, type AuthTokenPayload, type Role } from '@paypilot/shared';
-import { verifyAccessToken } from '../utils/jwt';
-export interface AuthenticatedRequest extends Request {
-  user?: AuthTokenPayload;
-}
-export function requireAuth(req: AuthenticatedRequest, _res: Response, next: NextFunction): void {
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    next(new UnauthorizedError('Missing or invalid Authorization header'));
-    return;
-  }
-  const token = authHeader.slice('Bearer '.length).trim();
-  if (!token) {
-    next(new UnauthorizedError('Missing token'));
-    return;
-  }
-  try {
-    req.user = verifyAccessToken(token);
-    next();
-  } catch (err) {
-    next(err);
-  }
-}
-export function requireRole(...allowedRoles: Role[]) {
-  return (req: AuthenticatedRequest, _res: Response, next: NextFunction): void => {
-    if (!req.user) {
-      next(new UnauthorizedError('Authentication required'));
-      return;
-    }
-    if (!allowedRoles.includes(req.user.role)) {
-      next(new ForbiddenError('Insufficient permissions'));
-      return;
-    }
-    next();
-  };
-}
-File 4: services/identity-service/src/middlewares/error.middleware.ts
-എന്തിന്? Service-ൽ എവിടെയെങ്കിലും ValidationError (400), UnauthorizedError (401), ConflictError (409) throw ചെയ്താൽ അതിനെ clean JSON response ആക്കി client-ന് അയക്കാൻ.
-
-ts
-
-
-import type { NextFunction, Request, Response } from 'express';
-import { AppError } from '@paypilot/shared';
-export function errorHandler(
-  err: unknown,
-  _req: Request,
-  res: Response,
-  _next: NextFunction,
-): void {
-  if (err instanceof AppError) {
-    res.status(err.statusCode).json({
-      error: {
-        code: err.code,
-        message: err.message,
-        details: err.details,
-      },
-    });
-    return;
-  }
-  res.status(500).json({
-    error: {
-      code: 'INTERNAL_SERVER_ERROR',
-      message: 'Something went wrong',
-    },
-  });
-}
-Step 4: MongoDB Models ഉണ്ടാക്കുക (Company.ts & User.ts)
-File 5: services/identity-service/src/models/Company.ts
-എന്തിന്? Multi-tenancy-ക്ക് വേണ്ടി — ഓരോ കമ്പനിക്കും സ്വന്തം companyId ഉണ്ടാകും.
-
-ts
-
-
-import mongoose, { Schema, type Document } from 'mongoose';
-export interface CompanyDocument extends Document {
-  name: string;
-  createdAt: Date;
-  updatedAt: Date;
-}
-const companySchema = new Schema<CompanyDocument>(
-  {
-    name: { type: String, required: true, trim: true },
-  },
-  { timestamps: true },
-);
-export const Company = mongoose.model<CompanyDocument>('Company', companySchema);
-File 6: services/identity-service/src/models/User.ts
-എന്തിന്? User-ന്റെ name, email (unique), passwordHash, role, companyId എന്നിവ save ചെയ്യാൻ.
-
-ts
-
-
-import mongoose, { Schema, type Document, type Types } from 'mongoose';
-import { ROLES, type Role } from '@paypilot/shared';
-export interface UserDocument extends Document {
-  companyId: Types.ObjectId;
-  name: string;
-  email: string;
-  passwordHash: string;
-  role: Role;
-  createdAt: Date;
-  updatedAt: Date;
-}
-const userSchema = new Schema<UserDocument>(
-  {
-    companyId: { type: Schema.Types.ObjectId, ref: 'Company', required: true, index: true },
-    name: { type: String, required: true, trim: true },
-    email: { type: String, required: true, unique: true, lowercase: true, trim: true },
-    passwordHash: { type: String, required: true },
-    role: { type: String, enum: ROLES, default: 'COMPANY_ADMIN' },
-  },
-  { timestamps: true },
-);
-export const User = mongoose.model<UserDocument>('User', userSchema);
-Step 5: Business Logic, Controller, Routes, App
-File 7: services/identity-service/src/services/auth.service.ts
-എന്തിന്? യഥാർത്ഥ register & login logic ഇവിടെയാണ്:
-
-Register: email നേരത്തെ ഉണ്ടോ നോക്കും (ഉണ്ടെങ്കിൽ 409 ConflictError) → Company ഉണ്ടാക്കും → password hash ചെയ്ത് COMPANY_ADMIN user ഉണ്ടാക്കും → JWT token return ചെയ്യും.
-Login: email ഉണ്ടോ നോക്കും → password compare ചെയ്യും (തെറ്റാണെങ്കിൽ 401 UnauthorizedError) → JWT token return ചെയ്യും.
-ts
-
-
-import {
-  ConflictError,
-  UnauthorizedError,
-  type LoginInput,
-  type RegisterCompanyInput,
-  type Role,
-} from '@paypilot/shared';
-import { Company } from '../models/Company';
-import { User } from '../models/User';
-import { signAccessToken } from '../utils/jwt';
-import { comparePassword, hashPassword } from '../utils/password';
-export interface AuthResult {
-  token: string;
-  user: {
-    id: string;
-    companyId: string;
-    name: string;
-    email: string;
-    role: Role;
-  };
-}
-export async function registerCompany(input: RegisterCompanyInput): Promise<AuthResult> {
-  const existingUser = await User.findOne({ email: input.email });
-  if (existingUser) {
-    throw new ConflictError('Email is already registered');
-  }
-  const company = await Company.create({ name: input.companyName });
-  const passwordHash = await hashPassword(input.password);
-  const user = await User.create({
-    companyId: company._id,
-    name: input.adminName,
-    email: input.email,
-    passwordHash,
-    role: 'COMPANY_ADMIN',
-  });
-  const userId = String(user._id);
-  const companyId = String(company._id);
-  const token = signAccessToken({ userId, companyId, role: user.role });
-  return {
-    token,
-    user: {
-      id: userId,
-      companyId,
-      name: user.name,
-      email: user.email,
-      role: user.role,
-    },
-  };
-}
-export async function loginUser(input: LoginInput): Promise<AuthResult> {
-  const user = await User.findOne({ email: input.email });
-  if (!user) {
-    throw new UnauthorizedError('Invalid email or password');
-  }
-  const isValid = await comparePassword(input.password, user.passwordHash);
-  if (!isValid) {
-    throw new UnauthorizedError('Invalid email or password');
-  }
-  const userId = String(user._id);
-  const companyId = String(user.companyId);
-  const token = signAccessToken({ userId, companyId, role: user.role });
-  return {
-    token,
-    user: {
-      id: userId,
-      companyId,
-      name: user.name,
-      email: user.email,
-      role: user.role,
-    },
-  };
-}
-File 8: services/identity-service/src/controllers/auth.controller.ts
-എന്തിന്? Request body-യെ @paypilot/shared-ലെ Zod schema (registerCompanySchema, loginSchema) വെച്ച് validate ചെയ്ത് (തെറ്റാണെങ്കിൽ 400 ValidationError), auth.service.ts വിളിക്കും.
-
-ts
-
-
-import type { NextFunction, Request, Response } from 'express';
-import { loginSchema, registerCompanySchema, ValidationError } from '@paypilot/shared';
-import { loginUser, registerCompany } from '../services/auth.service';
-export async function registerHandler(
-  req: Request,
-  res: Response,
-  next: NextFunction,
-): Promise<void> {
-  try {
-    const parsed = registerCompanySchema.safeParse(req.body);
-    if (!parsed.success) {
-      throw new ValidationError('Invalid registration data', parsed.error.flatten());
-    }
-    const result = await registerCompany(parsed.data);
-    res.status(201).json(result);
-  } catch (err) {
-    next(err);
-  }
-}
-export async function loginHandler(
-  req: Request,
-  res: Response,
-  next: NextFunction,
-): Promise<void> {
-  try {
-    const parsed = loginSchema.safeParse(req.body);
-    if (!parsed.success) {
-      throw new ValidationError('Invalid login data', parsed.error.flatten());
-    }
-    const result = await loginUser(parsed.data);
-    res.status(200).json(result);
-  } catch (err) {
-    next(err);
-  }
-}
-File 9: services/identity-service/src/routes/auth.routes.ts
-ts
-
-
-import { Router } from 'express';
-import { loginHandler, registerHandler } from '../controllers/auth.controller';
-const router = Router();
-router.post('/register', registerHandler);
-router.post('/login', loginHandler);
-export default router;
-File 10: services/identity-service/src/app.ts (ഇത് update ചെയ്യുക)
-ts
-
-
-import express from 'express';
-import cors from 'cors';
-import healthRouter from './routes/health.routes';
-import authRouter from './routes/auth.routes';
-import { errorHandler } from './middlewares/error.middleware';
-const app = express();
-app.use(cors());
-app.use(express.json());
-app.use('/health', healthRouter);
-app.use('/auth', authRouter);
-app.use(errorHandler);
-export default app;
-File 11: services/identity-service/src/server.ts (real DB connect ചെയ്യാൻ update ചെയ്യുക)
-ts
-
-
-import 'dotenv/config';
-import mongoose from 'mongoose';
-import app from './app';
-const PORT = Number(process.env.PORT) || 4001;
-const MONGO_URI = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/paypilot_identity';
-async function start(): Promise<void> {
-  await mongoose.connect(MONGO_URI);
-  app.listen(PORT, () => {
-    console.log('[identity-service] running on http://localhost:' + PORT);
-  });
-}
-start().catch((err) => {
-  console.error('[identity-service] failed to start:', err);
-  process.exit(1);
-});
-Step 6: Unit Tests (password.ts, jwt.ts, rbac.middleware.ts)
-File 12: services/identity-service/tests/auth.helpers.test.ts
-എന്തിന്? Database ഇല്ലാതെ തന്നെ password hashing, JWT sign/verify, RBAC role check എന്നിവ ശരിയായി പ്രവർത്തിക്കുന്നുണ്ടോ എന്ന് test ചെയ്യാൻ.
-
-ts
-
-
-import type { Response } from 'express';
-import { ForbiddenError, UnauthorizedError } from '@paypilot/shared';
-import { hashPassword, comparePassword } from '../src/utils/password';
-import { signAccessToken, verifyAccessToken } from '../src/utils/jwt';
-import {
-  requireAuth,
-  requireRole,
-  type AuthenticatedRequest,
-} from '../src/middlewares/rbac.middleware';
-describe('identity helpers & RBAC middleware', () => {
-  describe('password utilities', () => {
-    it('hashes a password and verifies matching vs wrong password', async () => {
-      const hash = await hashPassword('Secret123!');
-      expect(hash).not.toBe('Secret123!');
-      await expect(comparePassword('Secret123!', hash)).resolves.toBe(true);
-      await expect(comparePassword('WrongPass!', hash)).resolves.toBe(false);
-    });
-  });
-  describe('JWT utilities', () => {
-    it('signs and verifies a payload', () => {
-      const token = signAccessToken({
-        userId: 'user-1',
-        companyId: 'comp-1',
-        role: 'HR_MANAGER',
-      });
-      const decoded = verifyAccessToken(token);
-      expect(decoded).toEqual({
-        userId: 'user-1',
-        companyId: 'comp-1',
-        role: 'HR_MANAGER',
-      });
-    });
-    it('throws UnauthorizedError on invalid token', () => {
-      expect(() => verifyAccessToken('not-a-valid-token')).toThrow(UnauthorizedError);
-    });
-  });
-  describe('RBAC middleware', () => {
-    const res = {} as Response;
-    it('attaches req.user when Bearer token is valid', () => {
-      const token = signAccessToken({
-        userId: 'u1',
-        companyId: 'c1',
-        role: 'COMPANY_ADMIN',
-      });
-      const req = { headers: { authorization: `Bearer ${token}` } } as AuthenticatedRequest;
-      const next = jest.fn();
-      requireAuth(req, res, next);
-      expect(req.user).toEqual({ userId: 'u1', companyId: 'c1', role: 'COMPANY_ADMIN' });
-      expect(next).toHaveBeenCalledWith();
-    });
-    it('passes UnauthorizedError to next() when Authorization header is missing', () => {
-      const req = { headers: {} } as AuthenticatedRequest;
-      const next = jest.fn();
-      requireAuth(req, res, next);
-      expect(next).toHaveBeenCalledWith(expect.any(UnauthorizedError));
-    });
-    it('allows matching role and blocks unauthorized role with ForbiddenError', () => {
-      const guard = requireRole('COMPANY_ADMIN', 'HR_MANAGER');
-      const okReq = {
-        user: { userId: 'u1', companyId: 'c1', role: 'HR_MANAGER' },
-      } as AuthenticatedRequest;
-      const okNext = jest.fn();
-      guard(okReq, res, okNext);
-      expect(okNext).toHaveBeenCalledWith();
-      const badReq = {
-        user: { userId: 'u2', companyId: 'c1', role: 'EMPLOYEE' },
-      } as AuthenticatedRequest;
-      const badNext = jest.fn();
-      guard(badReq, res, badNext);
-      expect(badNext).toHaveBeenCalledWith(expect.any(ForbiddenError));
-    });
-  });
-});
-Step 7: Supertest API Tests (mongodb-memory-server)
-File 13: services/identity-service/tests/auth.api.test.ts
-എന്തിന്? യഥാർത്ഥ HTTP requests അയച്ച് (201, 200, 400, 401, 409) എല്ലാം ശരിയായി പ്രവർത്തിക്കുന്നുണ്ടോ എന്ന് test ചെയ്യാൻ — real MongoDB ഇല്ലാതെ തന്നെ!
-
-ts
-
-
-import mongoose from 'mongoose';
-import request from 'supertest';
-import { MongoMemoryServer } from 'mongodb-memory-server';
-import app from '../src/app';
-import { Company } from '../src/models/Company';
-import { User } from '../src/models/User';
-jest.setTimeout(60000);
-describe('Identity API (/auth/register & /auth/login)', () => {
-  let mongoServer: MongoMemoryServer;
-  beforeAll(async () => {
-    mongoServer = await MongoMemoryServer.create();
-    await mongoose.connect(mongoServer.getUri());
-  });
-  afterEach(async () => {
-    await User.deleteMany({});
-    await Company.deleteMany({});
-  });
-  afterAll(async () => {
-    await mongoose.disconnect();
-    await mongoServer.stop();
-  });
-  const validRegistration = {
-    companyName: 'Acme Payroll Pvt Ltd',
-    adminName: 'Amal',
-    email: 'amal@acme.com',
-    password: 'Password123!',
-  };
-  it('POST /auth/register returns 201 and a JWT token', async () => {
-    const res = await request(app).post('/auth/register').send(validRegistration);
-    expect(res.status).toBe(201);
-    expect(typeof res.body.token).toBe('string');
-    expect(res.body.user).toMatchObject({
-      name: 'Amal',
-      email: 'amal@acme.com',
-      role: 'COMPANY_ADMIN',
-    });
-  });
-  it('POST /auth/register returns 400 when validation fails', async () => {
-    const res = await request(app).post('/auth/register').send({
-      companyName: 'A',
-      email: 'not-an-email',
-      password: '123',
-    });
-    expect(res.status).toBe(400);
-    expect(res.body.error.code).toBe('VALIDATION_ERROR');
-  });
-  it('POST /auth/register returns 409 on duplicate email', async () => {
-    await request(app).post('/auth/register').send(validRegistration);
-    const duplicateRes = await request(app).post('/auth/register').send(validRegistration);
-    expect(duplicateRes.status).toBe(409);
-    expect(duplicateRes.body.error.code).toBe('CONFLICT');
-  });
-  it('POST /auth/login returns 200 on valid credentials', async () => {
-    await request(app).post('/auth/register').send(validRegistration);
-    const res = await request(app).post('/auth/login').send({
-      email: 'amal@acme.com',
-      password: 'Password123!',
-    });
-    expect(res.status).toBe(200);
-    expect(typeof res.body.token).toBe('string');
-    expect(res.body.user.email).toBe('amal@acme.com');
-  });
-  it('POST /auth/login returns 401 on wrong password', async () => {
-    await request(app).post('/auth/register').send(validRegistration);
-    const res = await request(app).post('/auth/login').send({
-      email: 'amal@acme.com',
-      password: 'WrongPassword!',
-    });
-    expect(res.status).toBe(401);
-    expect(res.body.error.code).toBe('UNAUTHORIZED');
-  });
-});
-Step 8: Test ചെയ്ത് Verify ചെയ്യുക!
+git log --oneline -10
+Point out 5d3de51 (Red) → 0f9344b (Green) → c0aaafe (Refactor).
+Run all tests live:
 powershell
-
-
-npm run format
-npm test -w services/identity-service
-npm run lint -w services/identity-service
-npm run check-types -w services/identity-service
-(ആദ്യ തവണ npm test run ചെയ്യുമ്പോൾ mongodb-memory-server MongoDB binary download ചെയ്യാൻ 20–40 seconds എടുത്തേക്കാം; അത് സാധാരണമാണ്.)
-
-ഇത് ചെയ്തു കഴിഞ്ഞാൽ പറയൂ (അല്ലെങ്കിൽ എന്തെങ്കിലും error വന്നാൽ paste ചെയ്യൂ). Stage 1 pass ആയാൽ ഉടനെ Stage 2 (workforce-service: Employee + Attendance) → Stage 3 (payroll-service: calculatePayroll API) → Stage 4 (Full Integration Test) എന്നിവ ഇതുപോലെ വൃത്തിയായി മുന്നോട്ട് കൊണ്ടുപോകാം!
-
-
-so you are telling that we create this before createing frontent pages right?
-Yes, 100% — build and test the backend APIs first, then build the frontend pages later.
-
-Here's why that is the right order:
-
-Week 1 Review Focus: All your Week 1 requirements are backend + engineering workflow (Turborepo monorepo, Jest unit tests, Supertest API tests, TDD, integration test, ESLint/Husky, and AI validation). Frontend pages in apps/web come in the later weeks.
-API-First Development: Your React pages (Login form, Add Employee form, Run Payroll button) just call these backend APIs. When the APIs are already built and tested, connecting the React UI later is fast and painless.
-Faster Testing: With Supertest + mongodb-memory-server, you can verify the entire flow (register → login → create employee → generate payroll) automatically in seconds without clicking around in a browser.
-Once you finish Stage 1 (or if you want me to implement Stage 1–4 cleanly on dev1 and explain each file after), just say the word!
+npm test
+npm run test:integration -- --verbose
+Show code quality automation:
+powershell
+npm run lint
+npm run check-types
+(Optional: show commitlint rejecting a bad commit message with "bad msg" | npx commitlint without making a dirty commit!)
+Show automation script: Run node scripts/new-service.mjs demo-service 4005 (a
 
 
 
@@ -545,4 +117,24 @@ Once you finish Stage 1 (or if you want me to implement Stage 1–4 cleanly on d
 
 
 
-Request → app.ts → auth.routes.ts → auth.controller.ts → auth.service.ts → Company / User Model (MongoDB)
+Yes, you are completely right.
+
+We did not build the frontend yet — we built the backend side (identity-service, workforce-service, payroll-service, plus /health skeletons for api-gateway and ai-intelligence-service) and tested them with Jest + Supertest, while apps/web is still just the Vite starter page.
+
+And honestly, your sir's approach is better (that's the exact Vertical Slicing method we talked about earlier, and it's why building backend-only felt unsatisfying).
+
+Good news: today is the 14th, and your review is on the 17th
+You haven't wasted anything — your backend APIs and all 46 tests already work. In fact, adding the frontend on top of what's ready is very fast:
+
+Wire apps/api-gateway (:4000) to forward requests to 4001, 4002, and 4003.
+Build the React screens in apps/web one feature at a time (and see each one work live in Chrome with your local MongoDB!):
+Feature 1: Register & Login page
+Feature 2: Employees & Attendance page
+Feature 3: Salary & Generate Payroll page
+Then on the 17th, you will satisfy both:
+
+Your sir's rule (real working feature + real frontend UI + tests)
+Your Week 1 checklist (monorepo, TDD commits, Jest/Supertest, integration test, Husky/ESLint, AI usage log)
+Want to do that right now — starting cleanly with api-gateway + Feature 1 (Register & Login UI in apps/web) so you can click it in the browser today?
+
+
