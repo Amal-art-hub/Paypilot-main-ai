@@ -1,0 +1,140 @@
+1. Project & Architecture Questions
+Q1. Explain your project in 30 seconds.
+
+Answer: PayPilot is an AI-Powered Payroll Risk and Workforce Intelligence Platform built as a Turborepo monorepo using Node.js, Express, TypeScript, and MongoDB. It solves three common HR/finance problems: managing employees and monthly attendance, automating deterministic payroll calculations, and auditing payroll runs for anomalies (like unapproved salary spikes or duplicate payments) with AI explanations. Right now in Week 1, I've completed the monorepo foundation, code quality automation, and the core backend flow across Identity, Workforce, and Payroll services with 46 passing tests.
+
+Q2. Why did you choose 4 domain services + 1 API Gateway instead of a modular monolith or 10 microservices?
+
+Answer: We analyzed three options in docs/adr/001-microservices-monorepo.md:
+
+10 services (one per module): Too much overhead for one developer; several services would be tiny wrappers.
+Modular monolith: Simpler initially, but harder to isolate AI/LLM workloads and show independent service boundaries.
+4 domain services + API Gateway (chosen): Clean domain ownership — identity-service (auth & tenants), workforce-service (employees & attendance), payroll-service (salary & calculation), and ai-intelligence-service (audit & copilot) — behind api-gateway (:4000).
+Q3. What is the difference between npm workspaces and Turborepo in your repo?
+
+Answer:
+
+npm workspaces (apps/*, services/*, packages/*) manage dependencies and link local packages like @paypilot/shared using one root node_modules and package-lock.json.
+Turborepo (turbo.json) runs tasks (build, lint, check-types, dev) across those workspaces in the right order (e.g., building @paypilot/shared first via ^build) and caches results so unchanged packages aren't re-run.
+Q4. Why is app.ts separated from server.ts in every service?
+
+Answer: app.ts configures and exports the Express app (middleware, routes, error handler) without calling app.listen(). server.ts connects to MongoDB and starts the HTTP server on its port (4000–4004). Keeping them separate lets Supertest import app directly in Jest tests without opening a port or hitting port conflicts.
+
+Q5. How do you enforce multi-tenancy (company data isolation)?
+
+Answer: Every company gets a unique companyId at registration (POST /auth/register). That companyId and the user's role are signed inside the JWT. In workforce-service and payroll-service, requireAuth decodes the JWT into req.user, and controllers always read req.user.companyId — never from req.body. Every MongoDB query filters by companyId, and our tests prove Company B receives 0 records when querying Company A's data.
+
+2. Testing, Supertest & TDD Questions
+Q6. Walk me through how you implemented calculatePayroll using TDD.
+
+Answer: I followed the Red → Green → Refactor cycle with separate git commits as proof:
+
+Red (5d3de51): Created a stub function throwing 'Not implemented' and wrote 12 unit tests in services/payroll-service/tests/payrollCalculator.test.ts covering full-month pay, proration (presentDays / workingDays), 1.5× overtime, 2-decimal rounding, and failure cases (negative salary, workingDays <= 0, presentDays > workingDays, NaN/missing fields, deductions > grossSalary). Verified all 12 failed.
+Green (0f9344b): Implemented the logic so all 14 tests in payroll-service passed.
+Refactor (c0aaafe): Extracted roundCurrency, assertNonNegativeFinite, validatePayrollInput, and computeOvertimePay with named constants (STANDARD_HOURS_PER_DAY, DEFAULT_OVERTIME_MULTIPLIER) while keeping the public signature and all tests green.
+Q7. Why didn't you clamp netSalary to 0 when deductions > grossSalary?
+
+Answer: Because silently returning 0 hides bad payroll data. In a financial system, deductions exceeding gross salary is an invalid state that Finance must investigate, so calculatePayroll throws a ValidationError (400 Bad Request).
+
+Q8. What is the difference between your unit tests, API tests, and integration test?
+
+Answer:
+
+Unit tests (payrollCalculator.test.ts, auth.helpers.test.ts) test pure functions in isolation (rounding, password hashing, JWT sign/verify, RBAC middleware) with no DB.
+API tests (auth.api.test.ts, workforce.api.test.ts, payroll.api.test.ts) use Supertest + mongodb-memory-server to test one service's HTTP routes and status codes (200, 201, 400, 401, 403, 404, 409).
+Integration test (tests/integration/payrollFlow.test.ts) connects all 3 Express apps (identity, workforce, payroll) to one in-memory MongoDB and runs the full user journey with a real JWT issued by /auth/login: Register → Login → Create Employee → Record Attendance → Fetch Attendance → Set Salary → Generate Payroll (netSalary: 50500) → Verify stored payroll.
+Q9. Why did you use mongodb-memory-server instead of your local MongoDB for tests?
+
+Answer: Tests must be fast, isolated, and reproducible on any machine or CI runner (like GitHub Actions) without pre-seeding or polluting a real database. mongodb-memory-server spins up a clean temporary MongoDB instance per test suite and tears it down afterward.
+
+Q10. What real testing bug did you hit with Mongoose 9 and Jest, and how did you fix it?
+
+Answer: Mongoose 9's MongoDB v7 driver uses dynamic import() internally for runtime metadata, which Jest's VM sandbox blocked (Missing required sub-document 'driver', caused by ERR_VM_DYNAMIC_IMPORT_CALLBACK_MISSING_FLAG). I fixed it by running Jest with node --experimental-vm-modules and setting MONGOMS_DOWNLOAD_DIR in jest.config.cjs so all workspaces reuse one cached MongoDB binary.
+
+3. Code Quality, Tooling & Automation Questions
+Q11. How do you ensure code quality across all 5 services automatically?
+
+Answer:
+
+Shared ESLint (packages/eslint-config/base.js): Uses ESLint v10 + typescript-eslint, Node/Jest globals, and @typescript-eslint/no-unused-vars (ignoring _-prefixed args).
+Prettier (.prettierrc + .prettierignore): Enforces one consistent code style.
+Husky + lint-staged (.husky/pre-commit): Automatically formats staged files and runs npx turbo lint check-types before every commit — blocking bad code from entering git.
+Commitlint (.husky/commit-msg): Enforces Conventional Commits (feat:, test:, refactor:, chore:, docs:).
+GitHub Actions (.github/workflows/ci.yml): Runs lint, check-types, build, service test, and npm run test:integration on pushes and PRs.
+Q12. How did you automate repetitive tasks?
+
+Answer: I created scripts/new-service.mjs. Running node scripts/new-service.mjs <service-name> <port> generates a complete new microservice folder under services/ with package.json, tsconfig.json, eslint.config.mjs, jest.config.cjs, .env.example, src/app.ts, src/server.ts, /health route/controller, and Supertest health tests.
+
+4. AI Usage, Prompt Optimization & Critical Thinking Questions
+Q13. Give an example where you did NOT blindly trust AI output.
+
+Answer: I caught several issues by verifying outputs instead of trusting them:
+
+Duplicate folders: AI's initial example command placed 4 services under apps/ instead of services/, and root workspaces didn't list services/*. I caught and deleted the duplicates and fixed package.json.
+ESLint onlyWarn & Babel parser: The starter base.js used eslint-plugin-only-warn (which would stop Husky from blocking errors) and @babel/eslint-parser (which gave 40 false errors on TypeScript interface/type). I replaced it with typescript-eslint and aligned typescript to ~6.0.3 after catching a ts-api-utils crash with typescript@7.0.2.
+Middleware scoping bug: Mounting router.use(requireAuth) at / in workforce-service caused unknown routes to return 401 instead of 404. Running health.test.ts caught it immediately, and I scoped auth to /employees and /attendance.
+Over-engineering rejected: Rejected splitting into 10 microservices and Kafka in favor of 4 domain services + BullMQ/Redis.
+Q14. Show how you optimized a prompt.
+
+Answer:
+
+v1 (weak): "Write tests for payroll" → produced generic happy-path tests and missed edge cases.
+v2 (optimized): Added Role (Senior QA for Indian payroll), Context (calculatePayroll signature & 1.5× overtime rule), Task (15 edge cases as a table: Case | Input | Expected | Why), and Constraints (INR 2-decimal rounding, never negative net salary, reject presentDays > workingDays and deductions > grossSalary). I then manually validated each suggested case — accepting proration/rounding cases and rejecting silent clamping to 0.
+Q15. Explain the Request Flow when HR adds an employee (POST /employees).
+
+Answer:
+
+Request enters workforce-service/src/app.ts (cors() → express.json() → workforceRouter).
+workforce.routes.ts triggers requireAuth (auth.middleware.ts), which verifies the Bearer JWT and attaches req.user = { userId, companyId, role }.
+requireRole('COMPANY_ADMIN', 'HR_MANAGER') checks permissions (403 if EMPLOYEE).
+createEmployeeHandler (workforce.controller.ts) validates req.body with createEmployeeSchema from @paypilot/shared (400 if invalid).
+createEmployee (workforce.service.ts) checks for duplicate email within companyId (409 if found), saves to MongoDB via Employee model, and returns 201. Any thrown AppError goes to errorHandler (error.middleware.ts).
+Q16. What is NOT built yet, and what is your plan next?
+
+Answer: Week 1 focused on the monorepo, quality tooling, tests, and the core backend loop (Identity → Workforce → Payroll). Next, I will wire apps/api-gateway (:4000) to proxy routes to the services and build the React UI pages in apps/web in vertical slices (starting with Register/Login, Employees/Attendance, and Payroll), followed by Admin User Invites, ai-intelligence-service (anomaly detection & explanations), Leave Management, and Payslips.
+
+5. Quick Live Demo Checklist for the 17th
+Show structure & docs: apps/, services/, packages/shared, docs/ARCHITECTURE.md, docs/adr/001-microservices-monorepo.md, docs/AI_USAGE.md.
+Show TDD git history:
+powershell
+git log --oneline -10
+Point out 5d3de51 (Red) → 0f9344b (Green) → c0aaafe (Refactor).
+Run all tests live:
+powershell
+npm test
+npm run test:integration -- --verbose
+Show code quality automation:
+powershell
+npm run lint
+npm run check-types
+(Optional: show commitlint rejecting a bad commit message with "bad msg" | npx commitlint without making a dirty commit!)
+Show automation script: Run node scripts/new-service.mjs demo-service 4005 (a
+
+
+
+
+
+
+
+
+Yes, you are completely right.
+
+We did not build the frontend yet — we built the backend side (identity-service, workforce-service, payroll-service, plus /health skeletons for api-gateway and ai-intelligence-service) and tested them with Jest + Supertest, while apps/web is still just the Vite starter page.
+
+And honestly, your sir's approach is better (that's the exact Vertical Slicing method we talked about earlier, and it's why building backend-only felt unsatisfying).
+
+Good news: today is the 14th, and your review is on the 17th
+You haven't wasted anything — your backend APIs and all 46 tests already work. In fact, adding the frontend on top of what's ready is very fast:
+
+Wire apps/api-gateway (:4000) to forward requests to 4001, 4002, and 4003.
+Build the React screens in apps/web one feature at a time (and see each one work live in Chrome with your local MongoDB!):
+Feature 1: Register & Login page
+Feature 2: Employees & Attendance page
+Feature 3: Salary & Generate Payroll page
+Then on the 17th, you will satisfy both:
+
+Your sir's rule (real working feature + real frontend UI + tests)
+Your Week 1 checklist (monorepo, TDD commits, Jest/Supertest, integration test, Husky/ESLint, AI usage log)
+Want to do that right now — starting cleanly with api-gateway + Feature 1 (Register & Login UI in apps/web) so you can click it in the browser today?
+
+

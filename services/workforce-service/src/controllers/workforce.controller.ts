@@ -1,0 +1,87 @@
+import type { NextFunction, Response } from 'express';
+import {
+  createEmployeeSchema,
+  recordAttendanceSchema,
+  UnauthorizedError,
+  ValidationError,
+} from '@paypilot/shared';
+import type { AuthenticatedRequest } from '../middlewares/auth.middleware';
+import {
+  createEmployee,
+  listAttendance,
+  listEmployees,
+  recordAttendance,
+} from '../services/workforce.service';
+
+export async function createEmployeeHandler(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    if (!req.user) throw new UnauthorizedError();
+
+    const parsed = createEmployeeSchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw new ValidationError('Invalid employee data', parsed.error.flatten());
+    }
+
+    const employee = await createEmployee(req.user.companyId, parsed.data);
+    res.status(201).json({ employee });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function listEmployeesHandler(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    if (!req.user) throw new UnauthorizedError();
+
+    const employees = await listEmployees(req.user.companyId);
+    res.status(200).json({ employees });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function recordAttendanceHandler(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    if (!req.user) throw new UnauthorizedError();
+
+    const parsed = recordAttendanceSchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw new ValidationError('Invalid attendance data', parsed.error.flatten());
+    }
+
+    const attendance = await recordAttendance(req.user.companyId, parsed.data);
+    res.status(201).json({ attendance });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function listAttendanceHandler(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    if (!req.user) throw new UnauthorizedError();
+
+    const employeeId = typeof req.query.employeeId === 'string' ? req.query.employeeId : undefined;
+    const month = typeof req.query.month === 'string' ? req.query.month : undefined;
+
+    const attendance = await listAttendance(req.user.companyId, { employeeId, month });
+    res.status(200).json({ attendance });
+  } catch (err) {
+    next(err);
+  }
+}

@@ -8,8 +8,8 @@
     "dev": "tsx watch src/server.ts",
     "build": "tsc -p tsconfig.json",
     "start": "node dist/server.js",
-    "test": "echo \"No tests yet (Day 3)\"",
-    "lint": "echo \"Lint not configured yet (Day 2)\"",
+    "test": "jest",
+    "lint": "eslint src tests",
     "check-types": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
@@ -19,10 +19,16 @@
     "express": "^5.3.0"
   },
   "devDependencies": {
+    "@repo/eslint-config": "*",
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
+    "@types/jest": "^30.0.0",
     "@types/node": "^26.6.12",
+    "@types/supertest": "^7.2.1",
+    "jest": "^30.5.2",
+    "supertest": "^7.3.2",
+    "ts-jest": "^29.4.15",
     "tsx": "^4.23.15",
-    "typescript": "^7.0.2"
+    "typescript": "~6.0.3"
   }
 }

@@ -4,26 +4,26 @@ AI-Powered Payroll Risk & Workforce Intelligence Platform, built as a **Turborep
 
 ## Repository layout
 
-| Path | Type | Responsibility |
-|---|---|---|
-| `apps/web` | React + Vite | Frontend for all four roles |
-| `apps/api-gateway` | Express | Single entry point. Verifies JWTs, routes requests to services |
-| `services/identity-service` | Express | Module 1: company registration, auth, JWT/refresh tokens, RBAC, tenants |
-| `services/workforce-service` | Express | Modules 2, 4, 5: employees, departments, attendance, leave |
-| `services/payroll-service` | Express | Modules 3, 6, 8: salary structures, payroll engine, approval & payment |
-| `services/ai-intelligence-service` | Express | Modules 7, 10: payroll anomaly audit, AI explanations, copilot, analytics |
-| `packages/shared` | Library | Shared types, Zod schemas, error classes, logger |
-| `packages/tsconfig` | Config | Shared `tsconfig.base.json` |
-| `packages/eslint-config` | Config | Shared ESLint rules |
+| Path                               | Type         | Responsibility                                                            |
+| ---------------------------------- | ------------ | ------------------------------------------------------------------------- |
+| `apps/web`                         | React + Vite | Frontend for all four roles                                               |
+| `apps/api-gateway`                 | Express      | Single entry point. Verifies JWTs, routes requests to services            |
+| `services/identity-service`        | Express      | Module 1: company registration, auth, JWT/refresh tokens, RBAC, tenants   |
+| `services/workforce-service`       | Express      | Modules 2, 4, 5: employees, departments, attendance, leave                |
+| `services/payroll-service`         | Express      | Modules 3, 6, 8: salary structures, payroll engine, approval & payment    |
+| `services/ai-intelligence-service` | Express      | Modules 7, 10: payroll anomaly audit, AI explanations, copilot, analytics |
+| `packages/shared`                  | Library      | Shared types, Zod schemas, error classes, logger                          |
+| `packages/tsconfig`                | Config       | Shared `tsconfig.base.json`                                               |
+| `packages/eslint-config`           | Config       | Shared ESLint rules                                                       |
 
 ## Ports
 
-| Service | Port |
-|---|---|
-| api-gateway | 4000 |
-| identity-service | 4001 |
-| workforce-service | 4002 |
-| payroll-service | 4003 |
+| Service                 | Port |
+| ----------------------- | ---- |
+| api-gateway             | 4000 |
+| identity-service        | 4001 |
+| workforce-service       | 4002 |
+| payroll-service         | 4003 |
 | ai-intelligence-service | 4004 |
 
 ## High-level design
