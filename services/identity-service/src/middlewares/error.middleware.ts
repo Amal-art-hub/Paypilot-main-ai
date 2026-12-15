@@ -18,10 +18,17 @@ export function errorHandler(
     return;
   }
 
+  console.error('[identity-service] unhandled error:', err);
+
+  const message =
+    process.env.NODE_ENV !== 'production' && err instanceof Error
+      ? err.message
+      : 'Something went wrong';
+
   res.status(500).json({
     error: {
       code: 'INTERNAL_SERVER_ERROR',
-      message: 'Something went wrong',
+      message,
     },
   });
 }

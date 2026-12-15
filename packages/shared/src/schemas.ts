@@ -5,11 +5,28 @@ export const roleSchema = z.enum(ROLES);
 
 export const registerCompanySchema = z.object({
   companyName: z.string().trim().min(2).max(100),
+  industry: z.string().trim().min(2).max(100).optional(),
+  companySize: z.string().trim().min(1).max(50).optional(),
+  businessPhone: z.string().trim().min(5).max(30).optional(),
   adminName: z.string().trim().min(2).max(100),
   email: z.string().trim().toLowerCase().email(),
   password: z.string().min(8).max(128),
 });
 export type RegisterCompanyInput = z.infer<typeof registerCompanySchema>;
+
+export const verifyOtpSchema = z.object({
+  email: z.string().trim().toLowerCase().email(),
+  otp: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, 'OTP must be a 6-digit code'),
+});
+export type VerifyOtpInput = z.infer<typeof verifyOtpSchema>;
+
+export const resendOtpSchema = z.object({
+  email: z.string().trim().toLowerCase().email(),
+});
+export type ResendOtpInput = z.infer<typeof resendOtpSchema>;
 
 export const loginSchema = z.object({
   email: z.string().trim().toLowerCase().email(),

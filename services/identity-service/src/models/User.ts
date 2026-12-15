@@ -7,6 +7,9 @@ export interface UserDocument extends Document {
   email: string;
   passwordHash: string;
   role: Role;
+  isVerified: boolean;
+  otpHash?: string;
+  otpExpiresAt?: Date;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -18,6 +21,9 @@ const userSchema = new Schema<UserDocument>(
     email: { type: String, required: true, unique: true, lowercase: true, trim: true },
     passwordHash: { type: String, required: true },
     role: { type: String, enum: ROLES, default: 'COMPANY_ADMIN' },
+    isVerified: { type: Boolean, default: false },
+    otpHash: { type: String },
+    otpExpiresAt: { type: Date },
   },
   { timestamps: true },
 );

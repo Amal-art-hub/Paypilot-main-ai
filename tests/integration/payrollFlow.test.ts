@@ -2,20 +2,27 @@ import mongoose from 'mongoose';
 import request from 'supertest';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import identityApp from '../../services/identity-service/src/app';
+import * as mailer from '../../services/identity-service/src/utils/mailer';
 import workforceApp from '../../services/workforce-service/src/app';
 import payrollApp from '../../services/payroll-service/src/app';
 
 jest.setTimeout(60000);
 
-describe('End-to-End Flow: Register → Login → Employee → Attendance → Salary → Payroll', () => {
+describe('End-to-End Flow: Register → Verify OTP → Login → Employee → Attendance → Salary → Payroll', () => {
   let mongoServer: MongoMemoryServer;
+  let sendOtpSpy: jest.SpyInstance;
 
   beforeAll(async () => {
     mongoServer = await MongoMemoryServer.create();
     await mongoose.connect(mongoServer.getUri());
   });
 
+  beforeEach(() => {
+    sendOtpSpy = jest.spyOn(mailer, 'sendOtpEmail').mockResolvedValue(undefined);
+  });
+
   afterEach(async () => {
+    jest.restoreAllMocks();
     const collections = mongoose.connection.collections;
     for (const key of Object.keys(collections)) {
       await collections[key].deleteMany({});
@@ -27,15 +34,32 @@ describe('End-to-End Flow: Register → Login → Employee → Attendance → Sa
     await mongoServer.stop();
   });
 
+  async function registerAndVerifyCompany(payload: {
+    companyName: string;
+    adminName: string;
+    email: string;
+    password: string;
+  }): Promise<{ token: string; user: { companyId: string } }> {
+    const registerRes = await request(identityApp).post('/auth/register').send(payload);
+    expect(registerRes.status).toBe(201);
+
+    const otp = sendOtpSpy.mock.calls.at(-1)?.[1] as string;
+    const verifyRes = await request(identityApp).post('/auth/verify-otp').send({
+      email: payload.email,
+      otp,
+    });
+    expect(verifyRes.status).toBe(200);
+    return verifyRes.body as { token: string; user: { companyId: string } };
+  }
+
   it('completes the full company payroll journey across all 3 services', async () => {
-    // 1. Register company (identity-service)
-    const registerRes = await request(identityApp).post('/auth/register').send({
+    // 1. Register & verify company (identity-service)
+    await registerAndVerifyCompany({
       companyName: 'Acme Tech Pvt Ltd',
       adminName: 'Amal',
       email: 'amal@acmetech.com',
       password: 'Password123!',
     });
-    expect(registerRes.status).toBe(201);
 
     // 2. Login to get a real JWT token (identity-service)
     const loginRes = await request(identityApp).post('/auth/login').send({
@@ -130,21 +154,21 @@ describe('End-to-End Flow: Register → Login → Employee → Attendance → Sa
   });
 
   it('isolates employees and payrolls between two different registered companies', async () => {
-    const companyARes = await request(identityApp).post('/auth/register').send({
+    const companyA = await registerAndVerifyCompany({
       companyName: 'Company A',
       adminName: 'Admin A',
       email: 'a@companya.com',
       password: 'Password123!',
     });
-    const companyBRes = await request(identityApp).post('/auth/register').send({
+    const companyB = await registerAndVerifyCompany({
       companyName: 'Company B',
       adminName: 'Admin B',
       email: 'b@companyb.com',
       password: 'Password123!',
     });
 
-    const tokenA: string = companyARes.body.token;
-    const tokenB: string = companyBRes.body.token;
+    const tokenA: string = companyA.token;
+    const tokenB: string = companyB.token;
 
     const empRes = await request(workforceApp)
       .post('/employees')
