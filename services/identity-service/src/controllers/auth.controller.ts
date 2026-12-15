@@ -4,12 +4,16 @@ import {
   registerCompanySchema,
   resendOtpSchema,
   ValidationError,
+  forgotPasswordSchema,
+  resetPasswordSchema,
   verifyOtpSchema,
 } from '@paypilot/shared';
 import {
   loginUser,
   registerCompany,
+  requestPasswordReset,
   resendEmailOtp,
+  resetPasswordWithOtp,
   verifyEmailOtp,
 } from '../services/auth.service';
 
@@ -75,6 +79,42 @@ export async function loginHandler(req: Request, res: Response, next: NextFuncti
     }
 
     const result = await loginUser(parsed.data);
+    res.status(200).json(result);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function forgotPasswordHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const parsed = forgotPasswordSchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw new ValidationError('Invalid email', parsed.error.flatten());
+    }
+
+    const result = await requestPasswordReset(parsed.data);
+    res.status(200).json(result);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function resetPasswordHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const parsed = resetPasswordSchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw new ValidationError('Invalid password reset data', parsed.error.flatten());
+    }
+
+    const result = await resetPasswordWithOtp(parsed.data);
     res.status(200).json(result);
   } catch (err) {
     next(err);

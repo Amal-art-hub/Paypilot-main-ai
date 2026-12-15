@@ -11,6 +11,7 @@ jest.setTimeout(60000);
 describe('Identity API (/auth/register, /auth/verify-otp, /auth/resend-otp & /auth/login)', () => {
   let mongoServer: MongoMemoryServer;
   let sendOtpSpy: jest.SpyInstance;
+  let sendResetOtpSpy: jest.SpyInstance;
 
   beforeAll(async () => {
     mongoServer = await MongoMemoryServer.create();
@@ -19,6 +20,7 @@ describe('Identity API (/auth/register, /auth/verify-otp, /auth/resend-otp & /au
 
   beforeEach(() => {
     sendOtpSpy = jest.spyOn(mailer, 'sendOtpEmail').mockResolvedValue(undefined);
+    sendResetOtpSpy = jest.spyOn(mailer, 'sendPasswordResetOtpEmail').mockResolvedValue(undefined);
   });
 
   afterEach(async () => {
@@ -159,5 +161,68 @@ describe('Identity API (/auth/register, /auth/verify-otp, /auth/resend-otp & /au
 
     expect(res.status).toBe(401);
     expect(res.body.error.code).toBe('UNAUTHORIZED');
+  });
+
+  it('POST /auth/forgot-password returns 404 for unknown email', async () => {
+    const res = await request(app).post('/auth/forgot-password').send({
+      email: 'unknown@acme.com',
+    });
+
+    expect(res.status).toBe(404);
+    expect(res.body.error.code).toBe('NOT_FOUND');
+  });
+
+  it('POST /auth/reset-password returns 400 on invalid reset OTP', async () => {
+    const otp = await registerAndCaptureOtp();
+    await request(app).post('/auth/verify-otp').send({ email: 'amal@acme.com', otp });
+
+    const forgotRes = await request(app)
+      .post('/auth/forgot-password')
+      .send({ email: 'amal@acme.com' });
+    expect(forgotRes.status).toBe(200);
+
+    const resetRes = await request(app).post('/auth/reset-password').send({
+      email: 'amal@acme.com',
+      otp: '000000',
+      newPassword: 'NewPassword456!',
+    });
+
+    expect(resetRes.status).toBe(400);
+    expect(resetRes.body.error.code).toBe('VALIDATION_ERROR');
+  });
+
+  it('POST /auth/forgot-password & /auth/reset-password updates password and allows login with new password', async () => {
+    const otp = await registerAndCaptureOtp();
+    await request(app).post('/auth/verify-otp').send({ email: 'amal@acme.com', otp });
+
+    const forgotRes = await request(app)
+      .post('/auth/forgot-password')
+      .send({ email: 'amal@acme.com' });
+    expect(forgotRes.status).toBe(200);
+    expect(forgotRes.body).toEqual({
+      message: 'Password reset OTP sent to your email',
+      expiresInSeconds: 600,
+    });
+
+    const resetOtp = sendResetOtpSpy.mock.calls.at(-1)?.[1] as string;
+    const resetRes = await request(app).post('/auth/reset-password').send({
+      email: 'amal@acme.com',
+      otp: resetOtp,
+      newPassword: 'NewPassword456!',
+    });
+    expect(resetRes.status).toBe(200);
+
+    const oldLoginRes = await request(app).post('/auth/login').send({
+      email: 'amal@acme.com',
+      password: 'Password123!',
+    });
+    expect(oldLoginRes.status).toBe(401);
+
+    const newLoginRes = await request(app).post('/auth/login').send({
+      email: 'amal@acme.com',
+      password: 'NewPassword456!',
+    });
+    expect(newLoginRes.status).toBe(200);
+    expect(typeof newLoginRes.body.token).toBe('string');
   });
 });

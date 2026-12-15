@@ -8,12 +8,14 @@ import {
   type RegisterCompanyInput,
   type ResendOtpInput,
   type Role,
+  type ForgotPasswordInput,
+  type ResetPasswordInput,
   type VerifyOtpInput,
 } from '@paypilot/shared';
 import { Company } from '../models/Company';
 import { User } from '../models/User';
 import { signAccessToken } from '../utils/jwt';
-import { sendOtpEmail } from '../utils/mailer';
+import { sendOtpEmail, sendPasswordResetOtpEmail } from '../utils/mailer';
 import { generateOtpCode } from '../utils/otp';
 import { comparePassword, hashPassword } from '../utils/password';
 
@@ -165,4 +167,55 @@ export async function loginUser(input: LoginInput): Promise<AuthResult> {
       role: user.role,
     },
   };
+}
+
+export async function requestPasswordReset(
+  input: ForgotPasswordInput,
+): Promise<{ message: string; expiresInSeconds: number }> {
+  const user = await User.findOne({ email: input.email });
+  if (!user) {
+    throw new NotFoundError('No account found with this email');
+  }
+
+  const otp = generateOtpCode();
+  user.resetOtpHash = await hashPassword(otp);
+  user.resetOtpExpiresAt = new Date(Date.now() + OTP_TTL_MS);
+  await user.save();
+
+  await sendPasswordResetOtpEmail(user.email, otp);
+
+  return {
+    message: 'Password reset OTP sent to your email',
+    expiresInSeconds: OTP_TTL_SECONDS,
+  };
+}
+
+export async function resetPasswordWithOtp(
+  input: ResetPasswordInput,
+): Promise<{ message: string }> {
+  const user = await User.findOne({ email: input.email });
+  if (!user) {
+    throw new NotFoundError('No account found with this email');
+  }
+
+  if (
+    !user.resetOtpHash ||
+    !user.resetOtpExpiresAt ||
+    user.resetOtpExpiresAt.getTime() < Date.now()
+  ) {
+    throw new ValidationError('Reset OTP has expired. Please request a new one.');
+  }
+
+  const isOtpValid = await comparePassword(input.otp, user.resetOtpHash);
+  if (!isOtpValid) {
+    throw new ValidationError('Invalid reset OTP code');
+  }
+
+  user.passwordHash = await hashPassword(input.newPassword);
+  user.resetOtpHash = undefined;
+  user.resetOtpExpiresAt = undefined;
+  user.isVerified = true;
+  await user.save();
+
+  return { message: 'Password reset successful. You can now sign in.' };
 }
