@@ -1,35 +1,64 @@
+import { randomBytes } from 'node:crypto';
 import {
   ConflictError,
   ForbiddenError,
   NotFoundError,
   UnauthorizedError,
   ValidationError,
+  type AcceptInviteInput,
+  type CreateUserInput,
+  type ForgotPasswordInput,
   type LoginInput,
+  type RefreshTokenInput,
   type RegisterCompanyInput,
   type ResendOtpInput,
-  type Role,
-  type ForgotPasswordInput,
   type ResetPasswordInput,
+  type Role,
   type VerifyOtpInput,
 } from '@paypilot/shared';
 import { Company } from '../models/Company';
-import { User } from '../models/User';
-import { signAccessToken } from '../utils/jwt';
-import { sendOtpEmail, sendPasswordResetOtpEmail } from '../utils/mailer';
+import { User, type UserDocument } from '../models/User';
+import { hashToken, signAccessToken, signRefreshToken, verifyRefreshToken } from '../utils/jwt';
+import { sendOtpEmail, sendPasswordResetOtpEmail, sendUserInviteEmail } from '../utils/mailer';
 import { generateOtpCode } from '../utils/otp';
 import { comparePassword, hashPassword } from '../utils/password';
 
 const OTP_TTL_MS = 10 * 60 * 1000; // 10 minutes
 const OTP_TTL_SECONDS = OTP_TTL_MS / 1000;
+const INVITE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 
 export interface AuthResult {
   token: string;
+  refreshToken: string;
   user: {
     id: string;
     companyId: string;
     name: string;
     email: string;
     role: Role;
+  };
+}
+
+async function issueAuthSession(user: UserDocument): Promise<AuthResult> {
+  const userId = String(user._id);
+  const companyId = String(user.companyId);
+  const payload = { userId, companyId, role: user.role };
+
+  const token = signAccessToken(payload);
+  const refreshToken = signRefreshToken(payload);
+  user.refreshTokenHash = hashToken(refreshToken);
+  await user.save();
+
+  return {
+    token,
+    refreshToken,
+    user: {
+      id: userId,
+      companyId,
+      name: user.name,
+      email: user.email,
+      role: user.role,
+    },
   };
 }
 
@@ -96,22 +125,8 @@ export async function verifyEmailOtp(input: VerifyOtpInput): Promise<AuthResult>
   user.isVerified = true;
   user.otpHash = undefined;
   user.otpExpiresAt = undefined;
-  await user.save();
 
-  const userId = String(user._id);
-  const companyId = String(user.companyId);
-  const token = signAccessToken({ userId, companyId, role: user.role });
-
-  return {
-    token,
-    user: {
-      id: userId,
-      companyId,
-      name: user.name,
-      email: user.email,
-      role: user.role,
-    },
-  };
+  return issueAuthSession(user);
 }
 
 export async function resendEmailOtp(
@@ -153,20 +168,7 @@ export async function loginUser(input: LoginInput): Promise<AuthResult> {
     throw new ForbiddenError('Please verify your email OTP before signing in');
   }
 
-  const userId = String(user._id);
-  const companyId = String(user.companyId);
-  const token = signAccessToken({ userId, companyId, role: user.role });
-
-  return {
-    token,
-    user: {
-      id: userId,
-      companyId,
-      name: user.name,
-      email: user.email,
-      role: user.role,
-    },
-  };
+  return issueAuthSession(user);
 }
 
 export async function requestPasswordReset(
@@ -214,8 +216,115 @@ export async function resetPasswordWithOtp(
   user.passwordHash = await hashPassword(input.newPassword);
   user.resetOtpHash = undefined;
   user.resetOtpExpiresAt = undefined;
+  user.refreshTokenHash = undefined;
   user.isVerified = true;
   await user.save();
 
   return { message: 'Password reset successful. You can now sign in.' };
+}
+
+export interface ManagedUserItem {
+  id: string;
+  companyId: string;
+  name: string;
+  email: string;
+  role: Role;
+  isVerified: boolean;
+  createdAt: Date;
+}
+
+export async function createCompanyUser(
+  companyId: string,
+  input: CreateUserInput,
+): Promise<ManagedUserItem> {
+  const existingUser = await User.findOne({ email: input.email });
+  if (existingUser) {
+    throw new ConflictError('Email is already registered');
+  }
+
+  const passwordHash = await hashPassword(randomBytes(24).toString('hex'));
+  const inviteCode = generateOtpCode();
+  const otpHash = await hashPassword(inviteCode);
+
+  const user = await User.create({
+    companyId,
+    name: input.name,
+    email: input.email,
+    passwordHash,
+    role: input.role,
+    isVerified: false,
+    otpHash,
+    otpExpiresAt: new Date(Date.now() + INVITE_TTL_MS),
+  });
+
+  await sendUserInviteEmail(user.email, user.role, inviteCode, user.name);
+
+  return {
+    id: String(user._id),
+    companyId: String(user.companyId),
+    name: user.name,
+    email: user.email,
+    role: user.role,
+    isVerified: user.isVerified,
+    createdAt: user.createdAt,
+  };
+}
+
+export async function acceptUserInvite(input: AcceptInviteInput): Promise<AuthResult> {
+  const user = await User.findOne({ email: input.email });
+  if (!user) {
+    throw new NotFoundError('No invitation found for this email');
+  }
+  if (user.isVerified) {
+    throw new ConflictError('Account is already active. Please sign in.');
+  }
+  if (!user.otpHash || !user.otpExpiresAt || user.otpExpiresAt.getTime() < Date.now()) {
+    throw new ValidationError('Invitation code has expired. Please contact your admin.');
+  }
+
+  const isCodeValid = await comparePassword(input.otp, user.otpHash);
+  if (!isCodeValid) {
+    throw new ValidationError('Invalid invitation code');
+  }
+
+  user.passwordHash = await hashPassword(input.password);
+  user.isVerified = true;
+  user.otpHash = undefined;
+  user.otpExpiresAt = undefined;
+
+  return issueAuthSession(user);
+}
+
+export async function listCompanyUsers(companyId: string): Promise<ManagedUserItem[]> {
+  const users = await User.find({ companyId }).sort({ createdAt: -1 });
+  return users.map((user) => ({
+    id: String(user._id),
+    companyId: String(user.companyId),
+    name: user.name,
+    email: user.email,
+    role: user.role,
+    isVerified: user.isVerified,
+    createdAt: user.createdAt,
+  }));
+}
+
+export async function refreshAuthSession(input: RefreshTokenInput): Promise<AuthResult> {
+  const payload = verifyRefreshToken(input.refreshToken);
+  const user = await User.findById(payload.userId);
+
+  if (!user || !user.isVerified || !user.refreshTokenHash) {
+    throw new UnauthorizedError('Invalid or revoked refresh token');
+  }
+
+  if (user.refreshTokenHash !== hashToken(input.refreshToken)) {
+    throw new UnauthorizedError('Invalid or revoked refresh token');
+  }
+
+  // Rotate refresh token on every refresh for security
+  return issueAuthSession(user);
+}
+
+export async function logoutUser(userId: string): Promise<{ message: string }> {
+  await User.findByIdAndUpdate(userId, { $unset: { refreshTokenHash: 1 } });
+  return { message: 'Logged out successfully' };
 }

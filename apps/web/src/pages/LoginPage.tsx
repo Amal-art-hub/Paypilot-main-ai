@@ -1,14 +1,15 @@
 import { useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { apiRequest } from '../lib/api';
-import { saveStoredSession, type AuthSession } from '../lib/auth';
+import { getRoleHomePath, saveStoredSession, type AuthSession } from '../lib/auth';
+import { PasswordInput } from '../components/PasswordInput';
 
 export default function LoginPage() {
+  const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [loggedIn, setLoggedIn] = useState<AuthSession | null>(null);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -21,56 +22,13 @@ export default function LoginPage() {
         body: JSON.stringify({ email, password }),
       });
       saveStoredSession(session);
-      setLoggedIn(session);
+      navigate(getRoleHomePath(session.user.role), { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Sign in failed');
     } finally {
       setSubmitting(false);
     }
   };
-
-  if (loggedIn) {
-    return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center p-6 font-sans">
-        <div className="w-full max-w-lg rounded-2xl bg-white border border-gray-200 p-8 shadow-sm">
-          <div className="inline-flex items-center gap-2 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-[#0E836C] mb-4">
-            Authenticated · JWT Saved in localStorage
-          </div>
-          <h1 className="text-2xl font-bold text-gray-900 mb-2">
-            Welcome back, {loggedIn.user.name}!
-          </h1>
-          <p className="text-sm text-gray-500 mb-6">
-            You are signed in to your PayPilot AI organization workspace.
-          </p>
-          <div className="space-y-2 rounded-xl bg-gray-50 p-4 text-sm text-gray-700 mb-6">
-            <p>
-              <strong>Name:</strong> {loggedIn.user.name}
-            </p>
-            <p>
-              <strong>Email:</strong> {loggedIn.user.email}
-            </p>
-            <p>
-              <strong>Role:</strong> {loggedIn.user.role}
-            </p>
-            <p>
-              <strong>Company ID:</strong> {loggedIn.user.companyId}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              saveStoredSession(null);
-              setLoggedIn(null);
-              setPassword('');
-            }}
-            className="w-full py-2.5 px-4 rounded-lg bg-[#0E836C] hover:bg-[#0B6B58] text-white text-sm font-semibold cursor-pointer transition-colors"
-          >
-            Sign Out
-          </button>
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div className="min-h-screen flex flex-col lg:flex-row font-sans bg-white">
@@ -198,15 +156,13 @@ export default function LoginPage() {
                   Forgot password?
                 </Link>
               </div>
-              <input
+              <PasswordInput
                 id="password"
                 name="password"
-                type="password"
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Enter your password"
-                className="w-full px-3.5 py-2.5 text-sm text-gray-900 placeholder-gray-400 bg-white border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0E836C]/20 focus:border-[#0E836C] transition"
               />
             </div>
 
@@ -219,6 +175,16 @@ export default function LoginPage() {
               <span aria-hidden="true">→</span>
             </button>
           </form>
+
+          <p className="mt-6 text-center text-xs text-gray-500">
+            Invited to a company workspace?{' '}
+            <Link
+              to="/accept-invite"
+              className="font-semibold text-[#0E836C] hover:text-[#0B6B58] transition-colors"
+            >
+              Activate your account
+            </Link>
+          </p>
         </div>
       </main>
     </div>

@@ -12,6 +12,7 @@ export interface UserDocument extends Document {
   otpExpiresAt?: Date;
   resetOtpHash?: string;
   resetOtpExpiresAt?: Date;
+  refreshTokenHash?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -26,6 +27,7 @@ const userSchema = new Schema<UserDocument>(
     isVerified: { type: Boolean, default: false },
     otpHash: { type: String },
     otpExpiresAt: { type: Date },
+    refreshTokenHash: { type: String },
     resetOtpHash: { type: String },
     resetOtpExpiresAt: { type: Date },
   },

@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { apiRequest } from '../lib/api';
+import { PasswordInput } from '../components/PasswordInput';
 
 const RESEND_COOLDOWN_SECONDS = 30;
 
@@ -283,16 +284,14 @@ export default function ForgotPasswordPage() {
                   >
                     New Password (8+ chars)
                   </label>
-                  <input
+                  <PasswordInput
                     id="newPassword"
-                    type="password"
                     required
                     minLength={8}
                     disabled={isExpired}
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
                     placeholder="Enter new password"
-                    className="w-full px-3.5 py-2.5 text-sm text-gray-900 placeholder-gray-400 bg-white border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0E836C]/20 focus:border-[#0E836C] transition"
                   />
                 </div>
 
@@ -303,16 +302,14 @@ export default function ForgotPasswordPage() {
                   >
                     Confirm New Password
                   </label>
-                  <input
+                  <PasswordInput
                     id="confirmPassword"
-                    type="password"
                     required
                     minLength={8}
                     disabled={isExpired}
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     placeholder="Re-enter new password"
-                    className="w-full px-3.5 py-2.5 text-sm text-gray-900 placeholder-gray-400 bg-white border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0E836C]/20 focus:border-[#0E836C] transition"
                   />
                 </div>
 

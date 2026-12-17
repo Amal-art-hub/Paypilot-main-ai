@@ -12,6 +12,7 @@ describe('Identity API (/auth/register, /auth/verify-otp, /auth/resend-otp & /au
   let mongoServer: MongoMemoryServer;
   let sendOtpSpy: jest.SpyInstance;
   let sendResetOtpSpy: jest.SpyInstance;
+  let sendInviteSpy: jest.SpyInstance;
 
   beforeAll(async () => {
     mongoServer = await MongoMemoryServer.create();
@@ -21,6 +22,7 @@ describe('Identity API (/auth/register, /auth/verify-otp, /auth/resend-otp & /au
   beforeEach(() => {
     sendOtpSpy = jest.spyOn(mailer, 'sendOtpEmail').mockResolvedValue(undefined);
     sendResetOtpSpy = jest.spyOn(mailer, 'sendPasswordResetOtpEmail').mockResolvedValue(undefined);
+    sendInviteSpy = jest.spyOn(mailer, 'sendUserInviteEmail').mockResolvedValue(undefined);
   });
 
   afterEach(async () => {
@@ -224,5 +226,152 @@ describe('Identity API (/auth/register, /auth/verify-otp, /auth/resend-otp & /au
     });
     expect(newLoginRes.status).toBe(200);
     expect(typeof newLoginRes.body.token).toBe('string');
+  });
+
+  it('POST /auth/users, GET /auth/users & POST /auth/accept-invite complete the team invitation flow', async () => {
+    const otp = await registerAndCaptureOtp();
+    const verifyRes = await request(app)
+      .post('/auth/verify-otp')
+      .send({ email: 'amal@acme.com', otp });
+    const adminToken: string = verifyRes.body.token;
+    const companyId: string = verifyRes.body.user.companyId;
+
+    const createRes = await request(app)
+      .post('/auth/users')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        name: 'Priya Menon',
+        email: 'priya@acme.com',
+        role: 'HR_MANAGER',
+      });
+
+    expect(createRes.status).toBe(201);
+    expect(createRes.body.user).toMatchObject({
+      companyId,
+      name: 'Priya Menon',
+      email: 'priya@acme.com',
+      role: 'HR_MANAGER',
+      isVerified: false,
+    });
+    expect(sendInviteSpy).toHaveBeenCalledWith(
+      'priya@acme.com',
+      'HR_MANAGER',
+      expect.stringMatching(/^\d{6}$/),
+      'Priya Menon',
+    );
+
+    const listRes = await request(app)
+      .get('/auth/users')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(listRes.status).toBe(200);
+    expect(listRes.body.users).toHaveLength(2);
+
+    const wrongAcceptRes = await request(app).post('/auth/accept-invite').send({
+      email: 'priya@acme.com',
+      otp: '000000',
+      password: 'HrPassword123!',
+    });
+    expect(wrongAcceptRes.status).toBe(400);
+    expect(wrongAcceptRes.body.error.code).toBe('VALIDATION_ERROR');
+
+    const inviteCode = sendInviteSpy.mock.calls.at(-1)?.[2] as string;
+    const acceptRes = await request(app).post('/auth/accept-invite').send({
+      email: 'priya@acme.com',
+      otp: inviteCode,
+      password: 'HrPassword123!',
+    });
+    expect(acceptRes.status).toBe(200);
+    expect(typeof acceptRes.body.token).toBe('string');
+    expect(acceptRes.body.user.role).toBe('HR_MANAGER');
+    expect(acceptRes.body.user.companyId).toBe(companyId);
+
+    const hrLoginRes = await request(app).post('/auth/login').send({
+      email: 'priya@acme.com',
+      password: 'HrPassword123!',
+    });
+    expect(hrLoginRes.status).toBe(200);
+    expect(hrLoginRes.body.user.role).toBe('HR_MANAGER');
+  });
+
+  it('POST /auth/users returns 403 when called by non-admin (HR_MANAGER)', async () => {
+    const otp = await registerAndCaptureOtp();
+    const verifyRes = await request(app)
+      .post('/auth/verify-otp')
+      .send({ email: 'amal@acme.com', otp });
+    const adminToken: string = verifyRes.body.token;
+
+    await request(app).post('/auth/users').set('Authorization', `Bearer ${adminToken}`).send({
+      name: 'Priya Menon',
+      email: 'priya@acme.com',
+      role: 'HR_MANAGER',
+    });
+
+    const inviteCode = sendInviteSpy.mock.calls.at(-1)?.[2] as string;
+    const acceptRes = await request(app).post('/auth/accept-invite').send({
+      email: 'priya@acme.com',
+      otp: inviteCode,
+      password: 'HrPassword123!',
+    });
+    const hrToken: string = acceptRes.body.token;
+
+    const forbiddenRes = await request(app)
+      .post('/auth/users')
+      .set('Authorization', `Bearer ${hrToken}`)
+      .send({
+        name: 'Rahul',
+        email: 'rahul@acme.com',
+        role: 'FINANCE_MANAGER',
+      });
+
+    expect(forbiddenRes.status).toBe(403);
+    expect(forbiddenRes.body.error.code).toBe('FORBIDDEN');
+  });
+
+  it('POST /auth/refresh issues rotated tokens and rejects reused old refresh tokens', async () => {
+    const otp = await registerAndCaptureOtp();
+    await request(app).post('/auth/verify-otp').send({ email: 'amal@acme.com', otp });
+
+    const loginRes = await request(app).post('/auth/login').send({
+      email: 'amal@acme.com',
+      password: 'Password123!',
+    });
+    expect(loginRes.status).toBe(200);
+    const oldRefreshToken: string = loginRes.body.refreshToken;
+    expect(typeof oldRefreshToken).toBe('string');
+
+    const refreshRes = await request(app)
+      .post('/auth/refresh')
+      .send({ refreshToken: oldRefreshToken });
+    expect(refreshRes.status).toBe(200);
+    expect(typeof refreshRes.body.token).toBe('string');
+    expect(typeof refreshRes.body.refreshToken).toBe('string');
+    expect(refreshRes.body.refreshToken).not.toBe(oldRefreshToken);
+
+    const reuseRes = await request(app)
+      .post('/auth/refresh')
+      .send({ refreshToken: oldRefreshToken });
+    expect(reuseRes.status).toBe(401);
+    expect(reuseRes.body.error.code).toBe('UNAUTHORIZED');
+  });
+
+  it('POST /auth/logout revokes the refresh token so POST /auth/refresh returns 401', async () => {
+    const otp = await registerAndCaptureOtp();
+    await request(app).post('/auth/verify-otp').send({ email: 'amal@acme.com', otp });
+
+    const loginRes = await request(app).post('/auth/login').send({
+      email: 'amal@acme.com',
+      password: 'Password123!',
+    });
+    const accessToken: string = loginRes.body.token;
+    const refreshToken: string = loginRes.body.refreshToken;
+
+    const logoutRes = await request(app)
+      .post('/auth/logout')
+      .set('Authorization', `Bearer ${accessToken}`);
+    expect(logoutRes.status).toBe(200);
+
+    const afterLogoutRefresh = await request(app).post('/auth/refresh').send({ refreshToken });
+    expect(afterLogoutRefresh.status).toBe(401);
+    expect(afterLogoutRefresh.body.error.code).toBe('UNAUTHORIZED');
   });
 });

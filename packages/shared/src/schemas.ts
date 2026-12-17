@@ -46,6 +46,30 @@ export const resetPasswordSchema = z.object({
     .regex(/^\d{6}$/, 'OTP must be a 6-digit code'),
   newPassword: z.string().min(8).max(128),
 });
+
+export const createUserSchema = z.object({
+  name: z.string().trim().min(2).max(100),
+  email: z.string().trim().toLowerCase().email(),
+  role: z.enum(['HR_MANAGER', 'FINANCE_MANAGER', 'EMPLOYEE']),
+});
+export type CreateUserInput = z.infer<typeof createUserSchema>;
+
+export const acceptInviteSchema = z.object({
+  email: z.string().trim().toLowerCase().email(),
+  otp: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, 'Invite code must be a 6-digit code'),
+  password: z.string().min(8).max(128),
+});
+
+export const refreshTokenSchema = z.object({
+  refreshToken: z.string().trim().min(1, 'Refresh token is required'),
+});
+export type RefreshTokenInput = z.infer<typeof refreshTokenSchema>;
+
+export type AcceptInviteInput = z.infer<typeof acceptInviteSchema>;
+
 export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 

@@ -1,7 +1,8 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { apiRequest } from '../lib/api';
-import { saveStoredSession, type AuthSession } from '../lib/auth';
+import { getRoleHomePath, saveStoredSession, type AuthSession } from '../lib/auth';
+import { PasswordInput } from '../components/PasswordInput';
 const RESEND_COOLDOWN_SECONDS = 30;
 
 function formatCountdown(totalSeconds: number): string {
@@ -22,6 +23,7 @@ interface CompanyRegistrationForm {
 }
 
 export default function RegisterCompany() {
+  const navigate = useNavigate();
   const [formData, setFormData] = useState<CompanyRegistrationForm>({
     companyName: '',
     industry: '',
@@ -35,7 +37,6 @@ export default function RegisterCompany() {
 
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [registered, setRegistered] = useState<AuthSession | null>(null);
   const [pendingEmail, setPendingEmail] = useState<string | null>(null);
   const [otp, setOtp] = useState('');
   const [info, setInfo] = useState<string | null>(null);
@@ -108,12 +109,7 @@ export default function RegisterCompany() {
         body: JSON.stringify({ email: pendingEmail, otp }),
       });
       saveStoredSession(session);
-      setRegistered(session);
-      setPendingEmail(null);
-      setOtp('');
-      setInfo(null);
-      setSecondsLeft(0);
-      setResendCooldown(0);
+      navigate(getRoleHomePath(session.user.role), { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'OTP verification failed');
     } finally {
@@ -145,54 +141,6 @@ export default function RegisterCompany() {
       setSubmitting(false);
     }
   };
-
-  if (registered) {
-    return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center p-6 font-sans">
-        <div className="w-full max-w-lg rounded-2xl bg-white border border-gray-200 p-8 shadow-sm">
-          <div className="inline-flex items-center gap-2 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-[#0E836C] mb-4">
-            Verified &amp; Saved in MongoDB (paypilot_identity)
-          </div>
-          <h1 className="text-2xl font-bold text-gray-900 mb-2">
-            Company Registered Successfully!
-          </h1>
-          <p className="text-sm text-gray-500 mb-6">
-            Your email is verified and your Company Admin JWT session is ready.
-          </p>
-          <div className="space-y-2 rounded-xl bg-gray-50 p-4 text-sm text-gray-700 mb-6">
-            <p>
-              <strong>Admin Name:</strong> {registered.user.name}
-            </p>
-            <p>
-              <strong>Email:</strong> {registered.user.email}
-            </p>
-            <p>
-              <strong>Role:</strong> {registered.user.role}
-            </p>
-            <p>
-              <strong>Company ID:</strong> {registered.user.companyId}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              saveStoredSession(null);
-              setRegistered(null);
-              setPendingEmail(null);
-              setOtp('');
-              setInfo(null);
-              setError(null);
-              setSecondsLeft(0);
-              setResendCooldown(0);
-            }}
-            className="w-full py-2.5 px-4 rounded-lg bg-[#0E836C] hover:bg-[#0B6B58] text-white text-sm font-semibold cursor-pointer"
-          >
-            Register Another Company
-          </button>
-        </div>
-      </div>
-    );
-  }
 
   if (pendingEmail) {
     const isExpired = secondsLeft <= 0;
@@ -617,16 +565,14 @@ export default function RegisterCompany() {
                   >
                     Password <span className="text-gray-500">*</span>
                   </label>
-                  <input
+                  <PasswordInput
                     id="password"
                     name="password"
-                    type="password"
                     required
                     minLength={8}
                     value={formData.password}
                     onChange={handleChange}
                     placeholder="Create a strong password"
-                    className="w-full px-3.5 py-2.5 text-sm text-gray-900 placeholder-gray-400 bg-white border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0E836C]/20 focus:border-[#0E836C] transition"
                   />
                 </div>
               </div>
