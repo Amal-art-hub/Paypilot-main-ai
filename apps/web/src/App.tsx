@@ -1,11 +1,15 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import DashboardLayout from './components/DashboardLayout';
 import ProtectedRoute from './components/ProtectedRoute';
+import { HR_NAV_ITEMS } from './config/hrNav';
 import AcceptInvitePage from './pages/AcceptInvitePage';
 import AdminDashboardPage from './pages/AdminDashboardPage';
 import ForgotPasswordPage from './pages/ForgotPasswordPage';
+import HrDashboardPage from './pages/HR/HrDashboardPage';
 import LoginPage from './pages/LoginPage';
 import RegisterPage from './pages/RegisterPage';
 import RoleWorkspacePage from './pages/RoleWorkspacePage';
+import DepartmentsPage from './pages/HR/DepartmentsPage';
 
 export default function App() {
   return (
@@ -26,24 +30,24 @@ export default function App() {
           }
         />
 
+        {/* HR Portal — Nested Routes inside Reusable DashboardLayout */}
         <Route
           path="/hr"
           element={
             <ProtectedRoute allowedRoles={['HR_MANAGER']}>
-              <RoleWorkspacePage
-                portalLabel="HR Portal"
-                title="HR Manager Dashboard"
-                subtitle="Manage employee onboarding, salary structures, attendance, and leave approvals."
-                responsibilities={[
-                  'Onboard and manage company employee profiles',
-                  'Configure salary structures and revision requests',
-                  'Record monthly attendance and approve leave requests',
-                  'Scoped strictly to your company tenant',
-                ]}
+              <DashboardLayout
+                portalName="HR Portal"
+                roleLabel="HR Manager"
+                navItems={HR_NAV_ITEMS}
               />
             </ProtectedRoute>
           }
-        />
+        >
+          <Route index element={<HrDashboardPage />} />
+
+          <Route path="departments" element={<DepartmentsPage />} />
+          <Route path="*" element={<Navigate to="/hr" replace />} />
+        </Route>
 
         <Route
           path="/finance"

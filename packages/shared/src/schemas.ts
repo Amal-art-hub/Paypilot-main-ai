@@ -113,3 +113,21 @@ export const generatePayrollSchema = z.object({
   overtimeRatePerHour: z.number().min(0).optional(),
 });
 export type GeneratePayrollInput = z.infer<typeof generatePayrollSchema>;
+
+export const createDepartmentSchema = z.object({
+  name: z.string().trim().min(2, 'Department name must be at least 2 characters').max(80),
+  code: z.string().trim().max(20).optional().or(z.literal('')),
+  description: z.string().trim().max(300).optional().or(z.literal('')),
+});
+export type CreateDepartmentInput = z.infer<typeof createDepartmentSchema>;
+
+export const updateDepartmentSchema = z
+  .object({
+    name: z.string().trim().min(2).max(80).optional(),
+    code: z.string().trim().max(20).optional().or(z.literal('')),
+    description: z.string().trim().max(300).optional().or(z.literal('')),
+  })
+  .refine((data) => Object.keys(data).length > 0, {
+    message: 'At least one field is required to update',
+  });
+export type UpdateDepartmentInput = z.infer<typeof updateDepartmentSchema>;
