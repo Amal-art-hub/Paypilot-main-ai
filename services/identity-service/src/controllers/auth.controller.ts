@@ -2,6 +2,7 @@ import type { NextFunction, Request, Response } from 'express';
 import {
   acceptInviteSchema,
   createUserSchema,
+  ForbiddenError,
   forgotPasswordSchema,
   loginSchema,
   refreshTokenSchema,
@@ -144,6 +145,10 @@ export async function createCompanyUserHandler(
     const parsed = createUserSchema.safeParse(req.body);
     if (!parsed.success) {
       throw new ValidationError('Invalid user data', parsed.error.flatten());
+    }
+
+    if (req.user.role === 'HR_MANAGER' && parsed.data.role !== 'EMPLOYEE') {
+      throw new ForbiddenError('HR Managers can only invite EMPLOYEE accounts');
     }
 
     const user = await createCompanyUser(req.user.companyId, parsed.data);

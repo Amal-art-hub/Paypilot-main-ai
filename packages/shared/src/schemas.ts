@@ -73,12 +73,35 @@ export type AcceptInviteInput = z.infer<typeof acceptInviteSchema>;
 export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 
-export const createEmployeeSchema = z.object({
-  name: z.string().trim().min(2).max(100),
-  email: z.string().trim().toLowerCase().email(),
-  department: z.string().trim().min(2).max(100),
-  designation: z.string().trim().min(2).max(100),
-});
+export const EMPLOYMENT_TYPES = ['FULL_TIME', 'PART_TIME', 'CONTRACT', 'INTERN'] as const;
+export type EmploymentType = (typeof EMPLOYMENT_TYPES)[number];
+
+export const EMPLOYEE_STATUSES = ['ACTIVE', 'ON_LEAVE', 'INACTIVE'] as const;
+export type EmployeeStatus = (typeof EMPLOYEE_STATUSES)[number];
+
+export const createEmployeeSchema = z
+  .object({
+    name: z.string().trim().min(2, 'Name must be at least 2 characters').max(100),
+    email: z.string().trim().toLowerCase().email('Enter a valid work email'),
+    departmentId: z.string().trim().optional().or(z.literal('')),
+    department: z.string().trim().min(2).max(100).optional().or(z.literal('')),
+    designation: z.string().trim().min(2, 'Designation is required').max(100),
+    reportingManagerId: z.string().trim().optional().or(z.literal('')),
+    phone: z.string().trim().max(30).optional().or(z.literal('')),
+    joiningDate: z
+      .string()
+      .trim()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, 'Joining date must be YYYY-MM-DD')
+      .optional()
+      .or(z.literal('')),
+    employmentType: z.enum(EMPLOYMENT_TYPES).optional().default('FULL_TIME'),
+    status: z.enum(EMPLOYEE_STATUSES).optional().default('ACTIVE'),
+    sendInvite: z.boolean().optional().default(false),
+  })
+  .refine((data) => Boolean(data.departmentId || data.department), {
+    message: 'Department is required',
+    path: ['departmentId'],
+  });
 export type CreateEmployeeInput = z.infer<typeof createEmployeeSchema>;
 
 export const recordAttendanceSchema = z

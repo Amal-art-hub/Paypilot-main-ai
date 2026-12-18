@@ -27,6 +27,11 @@ router.post('/reset-password', resetPasswordHandler);
 router.post('/accept-invite', acceptInviteHandler);
 
 router.get('/users', requireAuth, requireRole('COMPANY_ADMIN'), listCompanyUsersHandler);
-router.post('/users', requireAuth, requireRole('COMPANY_ADMIN'), createCompanyUserHandler);
+router.post(
+  '/users',
+  requireAuth,
+  requireRole('COMPANY_ADMIN', 'HR_MANAGER'),
+  createCompanyUserHandler,
+);
 
 export default router;

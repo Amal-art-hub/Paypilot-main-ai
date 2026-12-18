@@ -1,21 +1,37 @@
-import mongoose from 'mongoose';
+import mongoose, { type Types } from 'mongoose';
 import {
   ConflictError,
+  EMPLOYEE_STATUSES,
   NotFoundError,
   ValidationError,
   type CreateEmployeeInput,
+  type EmployeeStatus,
+  type EmploymentType,
   type RecordAttendanceInput,
 } from '@paypilot/shared';
 import { Attendance } from '../models/Attendance';
-import { Employee } from '../models/Employee';
+import { Department } from '../models/Department';
+import { Employee, type EmployeeDocument } from '../models/Employee';
+
+export type InviteStatus = 'NOT_REQUESTED' | 'SENT' | 'ALREADY_EXISTS' | 'FAILED';
 
 export interface EmployeeDto {
   id: string;
   companyId: string;
+  employeeCode: string;
   name: string;
   email: string;
+  departmentId?: string;
   department: string;
   designation: string;
+  reportingManagerId?: string;
+  reportingManagerName?: string;
+  phone?: string;
+  joiningDate?: string;
+  employmentType: EmploymentType;
+  status: EmployeeStatus;
+  userId?: string;
+  createdAt?: Date;
 }
 
 export interface AttendanceDto {
@@ -28,36 +44,194 @@ export interface AttendanceDto {
   overtimeHours: number;
 }
 
+function toEmployeeDto(doc: EmployeeDocument, reportingManagerName?: string): EmployeeDto {
+  return {
+    id: String(doc._id),
+    companyId: doc.companyId,
+    employeeCode: doc.employeeCode,
+    name: doc.name,
+    email: doc.email,
+    departmentId: doc.departmentId ? String(doc.departmentId) : undefined,
+    department: doc.department,
+    designation: doc.designation,
+    reportingManagerId: doc.reportingManagerId ? String(doc.reportingManagerId) : undefined,
+    reportingManagerName,
+    phone: doc.phone || undefined,
+    joiningDate: doc.joiningDate ? doc.joiningDate.toISOString().slice(0, 10) : undefined,
+    employmentType: doc.employmentType,
+    status: doc.status,
+    userId: doc.userId || undefined,
+    createdAt: doc.createdAt,
+  };
+}
+
+async function generateEmployeeCode(companyId: string): Promise<string> {
+  const count = await Employee.countDocuments({ companyId });
+  return `EMP-${String(count + 1).padStart(3, '0')}`;
+}
+
+async function inviteEmployeeInIdentity(
+  name: string,
+  email: string,
+  authHeader?: string,
+): Promise<{ status: InviteStatus; userId?: string }> {
+  if (!authHeader) return { status: 'FAILED' };
+
+  const identityUrl = process.env.IDENTITY_SERVICE_URL || 'http://127.0.0.1:4001';
+  try {
+    const res = await fetch(`${identityUrl}/auth/users`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: authHeader,
+      },
+      body: JSON.stringify({ name, email, role: 'EMPLOYEE' }),
+    });
+
+    if (res.status === 201) {
+      const data = (await res.json()) as { user?: { id?: string } };
+      return { status: 'SENT', userId: data.user?.id };
+    }
+    if (res.status === 409) {
+      return { status: 'ALREADY_EXISTS' };
+    }
+    return { status: 'FAILED' };
+  } catch {
+    return { status: 'FAILED' };
+  }
+}
+
 export async function createEmployee(
   companyId: string,
   input: CreateEmployeeInput,
-): Promise<EmployeeDto> {
+  authHeader?: string,
+): Promise<{ employee: EmployeeDto; inviteStatus: InviteStatus }> {
   const existing = await Employee.findOne({ companyId, email: input.email });
   if (existing) {
     throw new ConflictError('Employee with this email already exists in the company');
   }
 
-  const employee = await Employee.create({ companyId, ...input });
+  // 1. Department verify & sync
+  let resolvedDepartmentId: Types.ObjectId | undefined;
+  let resolvedDepartmentName = input.department?.trim() || '';
+
+  if (input.departmentId) {
+    if (!mongoose.isValidObjectId(input.departmentId)) {
+      throw new ValidationError('Invalid departmentId');
+    }
+    const dept = await Department.findOne({ _id: input.departmentId, companyId });
+    if (!dept) {
+      throw new NotFoundError('Selected department not found in your company');
+    }
+    resolvedDepartmentId = dept._id;
+    resolvedDepartmentName = dept.name;
+  }
+
+  // 2. Reporting Manager verify (same company + ACTIVE)
+  let resolvedManagerId: Types.ObjectId | undefined;
+  let reportingManagerName: string | undefined;
+
+  if (input.reportingManagerId) {
+    if (!mongoose.isValidObjectId(input.reportingManagerId)) {
+      throw new ValidationError('Invalid reportingManagerId');
+    }
+    const manager = await Employee.findOne({ _id: input.reportingManagerId, companyId });
+    if (!manager) {
+      throw new NotFoundError('Selected reporting manager not found in your company');
+    }
+    if (manager.status === 'INACTIVE') {
+      throw new ValidationError('Cannot assign an inactive employee as reporting manager');
+    }
+    resolvedManagerId = manager._id;
+    reportingManagerName = manager.name;
+  }
+
+  const employeeCode = await generateEmployeeCode(companyId);
+
+  const employee = await Employee.create({
+    companyId,
+    employeeCode,
+    name: input.name,
+    email: input.email,
+    departmentId: resolvedDepartmentId,
+    department: resolvedDepartmentName,
+    designation: input.designation,
+    reportingManagerId: resolvedManagerId,
+    phone: input.phone || undefined,
+    joiningDate: input.joiningDate ? new Date(input.joiningDate) : undefined,
+    employmentType: input.employmentType ?? 'FULL_TIME',
+    status: input.status ?? 'ACTIVE',
+  });
+
+  // 3. Optional Identity Service Invitation
+  let inviteStatus: InviteStatus = 'NOT_REQUESTED';
+  if (input.sendInvite) {
+    const inviteRes = await inviteEmployeeInIdentity(employee.name, employee.email, authHeader);
+    inviteStatus = inviteRes.status;
+    if (inviteRes.userId) {
+      employee.userId = inviteRes.userId;
+      await employee.save();
+    }
+  }
+
   return {
-    id: String(employee._id),
-    companyId: employee.companyId,
-    name: employee.name,
-    email: employee.email,
-    department: employee.department,
-    designation: employee.designation,
+    employee: toEmployeeDto(employee, reportingManagerName),
+    inviteStatus,
   };
 }
 
-export async function listEmployees(companyId: string): Promise<EmployeeDto[]> {
-  const docs = await Employee.find({ companyId }).sort({ createdAt: -1 });
-  return docs.map((doc) => ({
-    id: String(doc._id),
-    companyId: doc.companyId,
-    name: doc.name,
-    email: doc.email,
-    department: doc.department,
-    designation: doc.designation,
-  }));
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+export async function listEmployees(
+  companyId: string,
+  filters: { search?: string; departmentId?: string; status?: string } = {},
+): Promise<EmployeeDto[]> {
+  const conditions: Record<string, unknown>[] = [{ companyId }];
+
+  if (filters.departmentId) {
+    if (!mongoose.isValidObjectId(filters.departmentId)) {
+      throw new ValidationError('Invalid departmentId filter');
+    }
+    const dept = await Department.findOne({ _id: filters.departmentId, companyId });
+    if (!dept) {
+      return [];
+    }
+    conditions.push({
+      $or: [{ departmentId: dept._id }, { department: dept.name }],
+    });
+  }
+
+  if (filters.status) {
+    if (!EMPLOYEE_STATUSES.includes(filters.status as EmployeeStatus)) {
+      throw new ValidationError('Invalid status filter');
+    }
+    conditions.push({ status: filters.status });
+  }
+
+  if (filters.search && filters.search.trim().length > 0) {
+    const regex = new RegExp(escapeRegex(filters.search.trim()), 'i');
+    conditions.push({
+      $or: [{ name: regex }, { email: regex }, { employeeCode: regex }, { designation: regex }],
+    });
+  }
+
+  const query = conditions.length === 1 ? conditions[0] : { $and: conditions };
+
+  const [docs, allCompanyEmployees] = await Promise.all([
+    Employee.find(query).sort({ createdAt: -1 }),
+    Employee.find({ companyId }).select('name'),
+  ]);
+
+  const nameById = new Map(allCompanyEmployees.map((doc) => [String(doc._id), doc.name]));
+
+  return docs.map((doc) =>
+    toEmployeeDto(
+      doc,
+      doc.reportingManagerId ? nameById.get(String(doc.reportingManagerId)) : undefined,
+    ),
+  );
 }
 
 export async function recordAttendance(

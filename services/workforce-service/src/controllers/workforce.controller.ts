@@ -26,8 +26,8 @@ export async function createEmployeeHandler(
       throw new ValidationError('Invalid employee data', parsed.error.flatten());
     }
 
-    const employee = await createEmployee(req.user.companyId, parsed.data);
-    res.status(201).json({ employee });
+    const result = await createEmployee(req.user.companyId, parsed.data, req.headers.authorization);
+    res.status(201).json(result);
   } catch (err) {
     next(err);
   }
@@ -41,7 +41,12 @@ export async function listEmployeesHandler(
   try {
     if (!req.user) throw new UnauthorizedError();
 
-    const employees = await listEmployees(req.user.companyId);
+    const search = typeof req.query.search === 'string' ? req.query.search : undefined;
+    const departmentId =
+      typeof req.query.departmentId === 'string' ? req.query.departmentId : undefined;
+    const status = typeof req.query.status === 'string' ? req.query.status : undefined;
+
+    const employees = await listEmployees(req.user.companyId, { search, departmentId, status });
     res.status(200).json({ employees });
   } catch (err) {
     next(err);
