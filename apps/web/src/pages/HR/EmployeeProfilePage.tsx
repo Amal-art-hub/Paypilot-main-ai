@@ -1,0 +1,333 @@
+import { useEffect, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import { apiRequest } from '../../lib/api';
+
+interface EmployeeDetail {
+  id: string;
+  companyId: string;
+  employeeCode: string;
+  name: string;
+  email: string;
+  departmentId?: string;
+  department: string;
+  designation: string;
+  reportingManagerId?: string;
+  reportingManagerName?: string;
+  phone?: string;
+  joiningDate?: string;
+  employmentType: 'FULL_TIME' | 'PART_TIME' | 'CONTRACT' | 'INTERN';
+  status: 'ACTIVE' | 'ON_LEAVE' | 'INACTIVE';
+  userId?: string;
+}
+
+interface DepartmentDetail {
+  id: string;
+  name: string;
+  code?: string;
+  description?: string;
+}
+
+interface RelatedEmployee {
+  id: string;
+  employeeCode: string;
+  name: string;
+  email: string;
+  designation: string;
+  department: string;
+  status: 'ACTIVE' | 'ON_LEAVE' | 'INACTIVE';
+}
+
+interface EmployeeProfileResponse {
+  employee: EmployeeDetail;
+  department: DepartmentDetail | null;
+  reportingManager: RelatedEmployee | null;
+  directReports: RelatedEmployee[];
+}
+
+const STATUS_BADGE: Record<EmployeeDetail['status'], string> = {
+  ACTIVE: 'bg-emerald-50 text-[#0E836C]',
+  ON_LEAVE: 'bg-amber-50 text-amber-700',
+  INACTIVE: 'bg-red-50 text-red-600',
+};
+
+const TYPE_LABEL: Record<EmployeeDetail['employmentType'], string> = {
+  FULL_TIME: 'Full Time',
+  PART_TIME: 'Part Time',
+  CONTRACT: 'Contract',
+  INTERN: 'Intern',
+};
+
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'EM';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+}
+
+export default function EmployeeProfilePage() {
+  // 1. Browser URL-ലെ /hr/employees/:id-ൽ നിന്ന് id എടുക്കുന്നു
+  const { id } = useParams<{ id: string }>();
+
+  const [profile, setProfile] = useState<EmployeeProfileResponse | null>(null);
+  const [loadedId, setLoadedId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  // 2. id മാറുമ്പോഴെല്ലാം Backend-ൽ നിന്ന് ആ employee-യുടെ മുഴുവൻ profile fetch ചെയ്യുന്നു
+  useEffect(() => {
+    if (!id) return undefined;
+    let active = true;
+
+    apiRequest<EmployeeProfileResponse>(`/employees/${id}`)
+      .then((res) => {
+        if (!active) return;
+        setProfile(res);
+        setError(null);
+        setLoadedId(id);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setProfile(null);
+        setError(err instanceof Error ? err.message : 'Failed to load employee profile');
+        setLoadedId(id);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [id]);
+
+  const loading = Boolean(id) && loadedId !== id;
+
+  if (loading) {
+    return (
+      <div className="rounded-2xl bg-white border border-gray-100 p-12 text-center text-xs text-gray-400 shadow-xs">
+        Loading employee profile...
+      </div>
+    );
+  }
+
+  if (error || !profile) {
+    return (
+      <div className="rounded-2xl bg-white border border-gray-100 p-8 shadow-xs text-center">
+        <p className="text-sm font-bold text-gray-900 mb-2">Unable to load employee profile</p>
+        <p className="text-xs text-red-600 mb-5">{error || 'Employee not found'}</p>
+        <Link
+          to="/hr/employees"
+          className="inline-flex items-center px-4 py-2 rounded-lg bg-[#0E836C] text-white text-xs font-semibold"
+        >
+          ← Back to Employee Directory
+        </Link>
+      </div>
+    );
+  }
+
+  const { employee, department, reportingManager, directReports } = profile;
+
+  return (
+    <div>
+      {/* Top Action Bar */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
+        <div className="flex items-center gap-4">
+          <div className="w-14 h-14 rounded-2xl bg-[#D8F3EC] text-[#0D3830] font-bold text-lg flex items-center justify-center shrink-0">
+            {getInitials(employee.name)}
+          </div>
+          <div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h1 className="text-2xl font-bold text-gray-900">{employee.name}</h1>
+              <span
+                className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${STATUS_BADGE[employee.status]}`}
+              >
+                {employee.status}
+              </span>
+            </div>
+            <p className="text-sm text-gray-500 mt-0.5">
+              {employee.designation} · {employee.department} ·{' '}
+              <span className="font-semibold text-gray-700">{employee.employeeCode}</span>
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2.5">
+          <Link
+            to="/hr/employees"
+            className="px-3.5 py-2 rounded-lg border border-gray-200 hover:bg-gray-50 text-xs font-semibold text-gray-600"
+          >
+            ← Back to Directory
+          </Link>
+          <Link
+            to={`/hr/employees/${employee.id}/edit`}
+            className="px-4 py-2 rounded-lg bg-[#0E836C] hover:bg-[#0B6B58] text-white text-xs font-semibold shadow-xs transition"
+          >
+            Edit Profile
+          </Link>
+        </div>
+      </div>
+
+      {/* Main 2-Column Profile Layout */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        {/* Left (2 cols): Employment & Contact Details */}
+        <div className="lg:col-span-2 space-y-6">
+          <div className="rounded-2xl bg-white border border-gray-100 p-6 shadow-xs">
+            <h2 className="text-sm font-bold text-gray-900 mb-4">Employee Information</h2>
+
+            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4 text-xs">
+              <div>
+                <dt className="text-gray-400 font-medium">Employee Code</dt>
+                <dd className="text-gray-900 font-semibold mt-1">{employee.employeeCode}</dd>
+              </div>
+              <div>
+                <dt className="text-gray-400 font-medium">Work Email</dt>
+                <dd className="text-gray-900 font-semibold mt-1">{employee.email}</dd>
+              </div>
+              <div>
+                <dt className="text-gray-400 font-medium">Phone Number</dt>
+                <dd className="text-gray-900 font-semibold mt-1">
+                  {employee.phone || 'Not added'}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-gray-400 font-medium">Employment Type</dt>
+                <dd className="text-gray-900 font-semibold mt-1">
+                  {TYPE_LABEL[employee.employmentType] ?? employee.employmentType}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-gray-400 font-medium">Department</dt>
+                <dd className="text-gray-900 font-semibold mt-1">
+                  {department ? (
+                    <>
+                      {department.name}
+                      {department.code ? ` (${department.code})` : ''}
+                    </>
+                  ) : (
+                    employee.department
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-gray-400 font-medium">Designation</dt>
+                <dd className="text-gray-900 font-semibold mt-1">{employee.designation}</dd>
+              </div>
+              <div>
+                <dt className="text-gray-400 font-medium">Joining Date</dt>
+                <dd className="text-gray-900 font-semibold mt-1">
+                  {employee.joiningDate || 'Not specified'}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-gray-400 font-medium">Identity Login Account</dt>
+                <dd className="mt-1">
+                  {employee.userId ? (
+                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-[#0E836C]">
+                      Linked (Invite Sent)
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-gray-100 text-gray-600">
+                      Directory Only
+                    </span>
+                  )}
+                </dd>
+              </div>
+            </dl>
+          </div>
+
+          {/* Direct Reports Section */}
+          <div className="rounded-2xl bg-white border border-gray-100 p-6 shadow-xs">
+            <div className="flex items-center justify-between mb-4">
+              <div>
+                <h2 className="text-sm font-bold text-gray-900">Direct Reports</h2>
+                <p className="text-xs text-gray-500 mt-0.5">
+                  Employees who report directly to {employee.name}
+                </p>
+              </div>
+              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-[#0E836C]">
+                {directReports.length}
+              </span>
+            </div>
+
+            {directReports.length === 0 ? (
+              <p className="text-xs text-gray-400 py-4 text-center rounded-xl bg-[#F8FAFC] border border-dashed border-gray-200">
+                No direct reports assigned to this employee.
+              </p>
+            ) : (
+              <div className="divide-y divide-gray-100">
+                {directReports.map((member) => (
+                  <Link
+                    key={member.id}
+                    to={`/hr/employees/${member.id}`}
+                    className="py-3 flex items-center justify-between gap-4 hover:bg-gray-50/70 px-2 rounded-lg transition"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-8 h-8 rounded-full bg-[#D8F3EC] text-[#0D3830] font-bold text-[11px] flex items-center justify-center shrink-0">
+                        {getInitials(member.name)}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-gray-900 truncate">
+                          {member.name}{' '}
+                          <span className="font-normal text-gray-400">({member.employeeCode})</span>
+                        </p>
+                        <p className="text-[11px] text-gray-500 truncate">
+                          {member.designation} · {member.department}
+                        </p>
+                      </div>
+                    </div>
+                    <span
+                      className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold shrink-0 ${STATUS_BADGE[member.status]}`}
+                    >
+                      {member.status}
+                    </span>
+                  </Link>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Right (1 col): Reporting Manager + Department Card */}
+        <div className="space-y-6">
+          <div className="rounded-2xl bg-white border border-gray-100 p-6 shadow-xs">
+            <h2 className="text-sm font-bold text-gray-900 mb-3">Reporting Manager</h2>
+            {reportingManager ? (
+              <Link
+                to={`/hr/employees/${reportingManager.id}`}
+                className="block rounded-xl bg-[#F8FAFC] border border-gray-200 hover:border-[#0E836C] p-4 transition"
+              >
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-full bg-[#D8F3EC] text-[#0D3830] font-bold text-xs flex items-center justify-center shrink-0">
+                    {getInitials(reportingManager.name)}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-gray-900 truncate">
+                      {reportingManager.name}
+                    </p>
+                    <p className="text-[11px] text-gray-500 truncate">
+                      {reportingManager.designation}
+                    </p>
+                    <p className="text-[11px] text-[#0E836C] font-medium mt-0.5">
+                      View manager profile →
+                    </p>
+                  </div>
+                </div>
+              </Link>
+            ) : (
+              <div className="rounded-xl bg-[#F8FAFC] border border-dashed border-gray-200 p-4 text-xs text-gray-500">
+                No reporting manager assigned (Top-level).
+              </div>
+            )}
+          </div>
+
+          <div className="rounded-2xl bg-white border border-gray-100 p-6 shadow-xs">
+            <h2 className="text-sm font-bold text-gray-900 mb-3">Department Details</h2>
+            <div className="rounded-xl bg-[#F8FAFC] border border-gray-100 p-4 text-xs space-y-1.5">
+              <p className="font-bold text-gray-900">{department?.name || employee.department}</p>
+              {department?.code && <p className="text-gray-500">Code: {department.code}</p>}
+              {department?.description && (
+                <p className="text-gray-500 leading-relaxed">{department.description}</p>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

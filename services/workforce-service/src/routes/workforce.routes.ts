@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import {
   createEmployeeHandler,
+  getEmployeeByIdHandler,
   listAttendanceHandler,
   listEmployeesHandler,
   recordAttendanceHandler,
@@ -17,6 +18,12 @@ router.get(
   '/employees',
   requireRole('COMPANY_ADMIN', 'HR_MANAGER', 'FINANCE_MANAGER'),
   listEmployeesHandler,
+);
+
+router.get(
+  '/employees/:id',
+  requireRole('COMPANY_ADMIN', 'HR_MANAGER', 'FINANCE_MANAGER'),
+  getEmployeeByIdHandler,
 );
 
 router.post('/attendance', requireRole('COMPANY_ADMIN', 'HR_MANAGER'), recordAttendanceHandler);

@@ -8,6 +8,7 @@ import {
 import type { AuthenticatedRequest } from '../middlewares/auth.middleware';
 import {
   createEmployee,
+  getEmployeeById,
   listAttendance,
   listEmployees,
   recordAttendance,
@@ -48,6 +49,22 @@ export async function listEmployeesHandler(
 
     const employees = await listEmployees(req.user.companyId, { search, departmentId, status });
     res.status(200).json({ employees });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getEmployeeByIdHandler(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    if (!req.user) throw new UnauthorizedError();
+
+    const employeeId = String(req.params.id ?? '');
+    const result = await getEmployeeById(req.user.companyId, employeeId);
+    res.status(200).json(result);
   } catch (err) {
     next(err);
   }

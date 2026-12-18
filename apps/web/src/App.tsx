@@ -12,6 +12,7 @@ import RoleWorkspacePage from './pages/RoleWorkspacePage';
 import DepartmentsPage from './pages/HR/DepartmentsPage';
 import AddEmployeePage from './pages/HR/AddEmployeePage';
 import EmployeeDirectoryPage from './pages/HR/EmployeeDirectoryPage';
+import EmployeeProfilePage from './pages/HR/EmployeeProfilePage';
 
 export default function App() {
   return (
@@ -50,6 +51,7 @@ export default function App() {
           <Route path="departments" element={<DepartmentsPage />} />
           <Route path="employees" element={<EmployeeDirectoryPage />} />
           <Route path="employees/new" element={<AddEmployeePage />} />
+          <Route path="employees/:id" element={<EmployeeProfilePage />} />
           <Route path="*" element={<Navigate to="/hr" replace />} />
         </Route>
 

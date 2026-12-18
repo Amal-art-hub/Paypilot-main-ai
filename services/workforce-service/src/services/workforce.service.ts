@@ -234,6 +234,78 @@ export async function listEmployees(
   );
 }
 
+export interface RelatedEmployeeDto {
+  id: string;
+  employeeCode: string;
+  name: string;
+  email: string;
+  designation: string;
+  department: string;
+  status: EmployeeStatus;
+}
+
+export interface EmployeeProfileDto {
+  employee: EmployeeDto;
+  department: {
+    id: string;
+    name: string;
+    code?: string;
+    description?: string;
+  } | null;
+  reportingManager: RelatedEmployeeDto | null;
+  directReports: RelatedEmployeeDto[];
+}
+
+function toRelatedDto(doc: EmployeeDocument): RelatedEmployeeDto {
+  return {
+    id: String(doc._id),
+    employeeCode: doc.employeeCode,
+    name: doc.name,
+    email: doc.email,
+    designation: doc.designation,
+    department: doc.department,
+    status: doc.status,
+  };
+}
+
+export async function getEmployeeById(
+  companyId: string,
+  employeeId: string,
+): Promise<EmployeeProfileDto> {
+  if (!mongoose.isValidObjectId(employeeId)) {
+    throw new ValidationError('Invalid employee ID');
+  }
+
+  const employee = await Employee.findOne({ _id: employeeId, companyId });
+  if (!employee) {
+    throw new NotFoundError('Employee not found in this company');
+  }
+
+  const [deptDoc, managerDoc, directReportDocs] = await Promise.all([
+    employee.departmentId
+      ? Department.findOne({ _id: employee.departmentId, companyId })
+      : Department.findOne({ companyId, name: employee.department }),
+    employee.reportingManagerId
+      ? Employee.findOne({ _id: employee.reportingManagerId, companyId })
+      : Promise.resolve(null),
+    Employee.find({ companyId, reportingManagerId: employee._id }).sort({ name: 1 }),
+  ]);
+
+  return {
+    employee: toEmployeeDto(employee, managerDoc?.name),
+    department: deptDoc
+      ? {
+          id: String(deptDoc._id),
+          name: deptDoc.name,
+          code: deptDoc.code || undefined,
+          description: deptDoc.description || undefined,
+        }
+      : null,
+    reportingManager: managerDoc ? toRelatedDto(managerDoc) : null,
+    directReports: directReportDocs.map(toRelatedDto),
+  };
+}
+
 export async function recordAttendance(
   companyId: string,
   input: RecordAttendanceInput,
