@@ -10,6 +10,7 @@ import LoginPage from './pages/LoginPage';
 import RegisterPage from './pages/RegisterPage';
 import RoleWorkspacePage from './pages/RoleWorkspacePage';
 import DepartmentsPage from './pages/HR/DepartmentsPage';
+import DesignationsPage from './pages/HR/DesignationsPage';
 import AddEmployeePage from './pages/HR/AddEmployeePage';
 import EmployeeDirectoryPage from './pages/HR/EmployeeDirectoryPage';
 import EmployeeProfilePage from './pages/HR/EmployeeProfilePage';
@@ -50,6 +51,7 @@ export default function App() {
           <Route index element={<HrDashboardPage />} />
 
           <Route path="departments" element={<DepartmentsPage />} />
+          <Route path="designations" element={<DesignationsPage />} />
           <Route path="employees" element={<EmployeeDirectoryPage />} />
           <Route path="employees/new" element={<AddEmployeePage />} />
           <Route path="employees/:id" element={<EmployeeProfilePage />} />

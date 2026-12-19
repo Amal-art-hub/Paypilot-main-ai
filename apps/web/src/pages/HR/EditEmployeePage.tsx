@@ -8,6 +8,13 @@ interface DepartmentOption {
   code?: string;
 }
 
+interface DesignationOption {
+  id: string;
+  title: string;
+  code?: string;
+  level?: string;
+}
+
 interface ManagerOption {
   id: string;
   name: string;
@@ -22,6 +29,7 @@ interface EmployeeProfileResponse {
     name: string;
     email: string;
     phone?: string;
+    designationId?: string;
     designation: string;
     departmentId?: string;
     department: string;
@@ -37,6 +45,7 @@ export default function EditEmployeePage() {
   const navigate = useNavigate();
 
   const [departments, setDepartments] = useState<DepartmentOption[]>([]);
+  const [designations, setDesignations] = useState<DesignationOption[]>([]);
   const [managers, setManagers] = useState<ManagerOption[]>([]);
   const [employeeCode, setEmployeeCode] = useState('');
   const [loadedId, setLoadedId] = useState<string | null>(null);
@@ -46,6 +55,7 @@ export default function EditEmployeePage() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
+  const [designationId, setDesignationId] = useState('');
   const [designation, setDesignation] = useState('');
   const [departmentId, setDepartmentId] = useState('');
   const [reportingManagerId, setReportingManagerId] = useState('');
@@ -66,15 +76,18 @@ export default function EditEmployeePage() {
     Promise.all([
       apiRequest<EmployeeProfileResponse>(`/employees/${id}`),
       apiRequest<{ departments: DepartmentOption[] }>('/departments'),
+      apiRequest<{ designations: DesignationOption[] }>('/designations'),
       apiRequest<{ employees: ManagerOption[] }>('/employees'),
     ])
-      .then(([profileRes, deptRes, empRes]) => {
+      .then(([profileRes, deptRes, desigRes, empRes]) => {
         if (!active) return;
         const emp = profileRes.employee;
         const deptList = Array.isArray(deptRes?.departments) ? deptRes.departments : [];
+        const desigList = Array.isArray(desigRes?.designations) ? desigRes.designations : [];
         const empList = Array.isArray(empRes?.employees) ? empRes.employees : [];
 
         setDepartments(deptList);
+        setDesignations(desigList);
         // സ്വന്തം പേരും (e.id !== id) INACTIVE ആയവരെയും manager list-ൽ നിന്ന് ഒഴിവാക്കുന്നു
         setManagers(empList.filter((e) => e.id !== id && e.status !== 'INACTIVE'));
 
@@ -83,6 +96,12 @@ export default function EditEmployeePage() {
         setEmail(emp.email);
         setPhone(emp.phone ?? '');
         setDesignation(emp.designation);
+
+        const matchedDesig =
+          emp.designationId ||
+          desigList.find((d) => d.title.toLowerCase() === emp.designation.toLowerCase())?.id ||
+          '';
+        setDesignationId(matchedDesig);
 
         // departmentId ഇല്ലെങ്കിൽ പേര് വെച്ച് match ചെയ്യുന്ന department കണ്ടെത്തുന്നു
         const matchedDept =
@@ -123,7 +142,8 @@ export default function EditEmployeePage() {
           name,
           email,
           phone,
-          designation,
+          designationId: designationId || undefined,
+          designation: designationId ? undefined : designation,
           departmentId: departmentId || undefined,
           reportingManagerId: reportingManagerId || '',
           employmentType,
@@ -234,20 +254,42 @@ export default function EditEmployeePage() {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <label
-              htmlFor="designation"
+              htmlFor={designations.length > 0 ? 'designationId' : 'designation'}
               className="block text-xs font-semibold text-gray-700 mb-1.5"
             >
               Designation <span className="text-gray-400">*</span>
             </label>
-            <input
-              id="designation"
-              type="text"
-              required
-              minLength={2}
-              value={designation}
-              onChange={(e) => setDesignation(e.target.value)}
-              className="w-full px-3.5 py-2.5 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0E836C]/20 focus:border-[#0E836C]"
-            />
+            {designations.length > 0 ? (
+              <select
+                id="designationId"
+                required={Boolean(designationId) || !designation}
+                value={designationId}
+                onChange={(e) => {
+                  setDesignationId(e.target.value);
+                  const found = designations.find((d) => d.id === e.target.value);
+                  if (found) setDesignation(found.title);
+                }}
+                className="w-full px-3.5 py-2.5 text-sm bg-white border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0E836C]/20 focus:border-[#0E836C]"
+              >
+                {!designationId && designation && <option value="">Current: {designation}</option>}
+                {designations.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.title}
+                    {item.level ? ` (${item.level})` : ''}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input
+                id="designation"
+                type="text"
+                required
+                minLength={2}
+                value={designation}
+                onChange={(e) => setDesignation(e.target.value)}
+                className="w-full px-3.5 py-2.5 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0E836C]/20 focus:border-[#0E836C]"
+              />
+            )}
           </div>
 
           <div>

@@ -85,7 +85,8 @@ export const createEmployeeSchema = z
     email: z.string().trim().toLowerCase().email('Enter a valid work email'),
     departmentId: z.string().trim().optional().or(z.literal('')),
     department: z.string().trim().min(2).max(100).optional().or(z.literal('')),
-    designation: z.string().trim().min(2, 'Designation is required').max(100),
+    designationId: z.string().trim().optional().or(z.literal('')),
+    designation: z.string().trim().min(2).max(100).optional().or(z.literal('')),
     reportingManagerId: z.string().trim().optional().or(z.literal('')),
     phone: z.string().trim().max(30).optional().or(z.literal('')),
     joiningDate: z
@@ -101,6 +102,10 @@ export const createEmployeeSchema = z
   .refine((data) => Boolean(data.departmentId || data.department), {
     message: 'Department is required',
     path: ['departmentId'],
+  })
+  .refine((data) => Boolean(data.designationId || data.designation), {
+    message: 'Designation is required',
+    path: ['designationId'],
   });
 export type CreateEmployeeInput = z.infer<typeof createEmployeeSchema>;
 
@@ -155,12 +160,33 @@ export const updateDepartmentSchema = z
   });
 export type UpdateDepartmentInput = z.infer<typeof updateDepartmentSchema>;
 
+export const createDesignationSchema = z.object({
+  title: z.string().trim().min(2, 'Designation title must be at least 2 characters').max(80),
+  code: z.string().trim().max(20).optional().or(z.literal('')),
+  level: z.string().trim().max(40).optional().or(z.literal('')),
+  description: z.string().trim().max(300).optional().or(z.literal('')),
+});
+export type CreateDesignationInput = z.infer<typeof createDesignationSchema>;
+
+export const updateDesignationSchema = z
+  .object({
+    title: z.string().trim().min(2).max(80).optional(),
+    code: z.string().trim().max(20).optional().or(z.literal('')),
+    level: z.string().trim().max(40).optional().or(z.literal('')),
+    description: z.string().trim().max(300).optional().or(z.literal('')),
+  })
+  .refine((data) => Object.keys(data).length > 0, {
+    message: 'At least one field is required to update',
+  });
+export type UpdateDesignationInput = z.infer<typeof updateDesignationSchema>;
+
 export const updateEmployeeSchema = z
   .object({
     name: z.string().trim().min(2).max(100).optional(),
     email: z.string().trim().toLowerCase().email().optional(),
     departmentId: z.string().trim().optional(),
     department: z.string().trim().min(2).max(100).optional(),
+    designationId: z.string().trim().optional(),
     designation: z.string().trim().min(2).max(100).optional(),
     reportingManagerId: z.string().trim().nullable().optional().or(z.literal('')),
     phone: z.string().trim().max(30).optional().or(z.literal('')),

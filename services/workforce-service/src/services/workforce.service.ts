@@ -12,6 +12,7 @@ import {
 } from '@paypilot/shared';
 import { Attendance } from '../models/Attendance';
 import { Department } from '../models/Department';
+import { Designation } from '../models/Designation';
 import { Employee, type EmployeeDocument } from '../models/Employee';
 
 export type InviteStatus = 'NOT_REQUESTED' | 'SENT' | 'ALREADY_EXISTS' | 'FAILED';
@@ -24,6 +25,7 @@ export interface EmployeeDto {
   email: string;
   departmentId?: string;
   department: string;
+  designationId?: string;
   designation: string;
   reportingManagerId?: string;
   reportingManagerName?: string;
@@ -54,6 +56,7 @@ function toEmployeeDto(doc: EmployeeDocument, reportingManagerName?: string): Em
     email: doc.email,
     departmentId: doc.departmentId ? String(doc.departmentId) : undefined,
     department: doc.department,
+    designationId: doc.designationId ? String(doc.designationId) : undefined,
     designation: doc.designation,
     reportingManagerId: doc.reportingManagerId ? String(doc.reportingManagerId) : undefined,
     reportingManagerName,
@@ -128,6 +131,22 @@ export async function createEmployee(
     resolvedDepartmentName = dept.name;
   }
 
+  // 1b. Designation verify & sync
+  let resolvedDesignationId: Types.ObjectId | undefined;
+  let resolvedDesignationTitle = input.designation?.trim() || '';
+
+  if (input.designationId) {
+    if (!mongoose.isValidObjectId(input.designationId)) {
+      throw new ValidationError('Invalid designationId');
+    }
+    const desig = await Designation.findOne({ _id: input.designationId, companyId });
+    if (!desig) {
+      throw new NotFoundError('Selected designation not found in your company');
+    }
+    resolvedDesignationId = desig._id;
+    resolvedDesignationTitle = desig.title;
+  }
+
   // 2. Reporting Manager verify (same company + ACTIVE)
   let resolvedManagerId: Types.ObjectId | undefined;
   let reportingManagerName: string | undefined;
@@ -156,7 +175,8 @@ export async function createEmployee(
     email: input.email,
     departmentId: resolvedDepartmentId,
     department: resolvedDepartmentName,
-    designation: input.designation,
+    designationId: resolvedDesignationId,
+    designation: resolvedDesignationTitle,
     reportingManagerId: resolvedManagerId,
     phone: input.phone || undefined,
     joiningDate: input.joiningDate ? new Date(input.joiningDate) : undefined,
@@ -349,6 +369,21 @@ export async function updateEmployee(
     employee.department = input.department;
   }
 
+  // 2b. Designation മാറ്റിയാൽ verify ചെയ്ത് designationId + designation title sync ചെയ്യുന്നു
+  if (input.designationId) {
+    if (!mongoose.isValidObjectId(input.designationId)) {
+      throw new ValidationError('Invalid designationId');
+    }
+    const desig = await Designation.findOne({ _id: input.designationId, companyId });
+    if (!desig) {
+      throw new NotFoundError('Selected designation not found in your company');
+    }
+    employee.designationId = desig._id;
+    employee.designation = desig.title;
+  } else if (input.designation !== undefined) {
+    employee.designation = input.designation;
+  }
+
   // 3. Reporting Manager (3 Rules: Self-check, Same company, Active only)
   let managerName: string | undefined;
   if (input.reportingManagerId !== undefined) {
@@ -378,7 +413,6 @@ export async function updateEmployee(
 
   // 4. മറ്റു Profile Fields update ചെയ്യുന്നു
   if (input.name !== undefined) employee.name = input.name;
-  if (input.designation !== undefined) employee.designation = input.designation;
   if (input.phone !== undefined) employee.phone = input.phone || undefined;
   if (input.joiningDate !== undefined) {
     employee.joiningDate = input.joiningDate ? new Date(input.joiningDate) : undefined;
@@ -391,6 +425,60 @@ export async function updateEmployee(
 
   await employee.save();
   return toEmployeeDto(employee, managerName);
+}
+
+export async function deactivateEmployee(
+  companyId: string,
+  employeeId: string,
+): Promise<EmployeeDto> {
+  if (!mongoose.isValidObjectId(employeeId)) {
+    throw new ValidationError('Invalid employee ID');
+  }
+
+  const employee = await Employee.findOne({ _id: employeeId, companyId });
+  if (!employee) {
+    throw new NotFoundError('Employee not found in this company');
+  }
+  if (employee.status === 'INACTIVE') {
+    throw new ConflictError('Employee is already inactive');
+  }
+
+  employee.status = 'INACTIVE';
+  employee.deactivatedAt = new Date();
+  await employee.save();
+
+  const manager = employee.reportingManagerId
+    ? await Employee.findOne({ _id: employee.reportingManagerId, companyId }).select('name')
+    : null;
+
+  return toEmployeeDto(employee, manager?.name);
+}
+
+export async function reactivateEmployee(
+  companyId: string,
+  employeeId: string,
+): Promise<EmployeeDto> {
+  if (!mongoose.isValidObjectId(employeeId)) {
+    throw new ValidationError('Invalid employee ID');
+  }
+
+  const employee = await Employee.findOne({ _id: employeeId, companyId });
+  if (!employee) {
+    throw new NotFoundError('Employee not found in this company');
+  }
+  if (employee.status === 'ACTIVE') {
+    throw new ConflictError('Employee is already active');
+  }
+
+  employee.status = 'ACTIVE';
+  employee.deactivatedAt = undefined;
+  await employee.save();
+
+  const manager = employee.reportingManagerId
+    ? await Employee.findOne({ _id: employee.reportingManagerId, companyId }).select('name')
+    : null;
+
+  return toEmployeeDto(employee, manager?.name);
 }
 
 export async function recordAttendance(

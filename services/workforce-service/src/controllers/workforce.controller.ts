@@ -9,9 +9,11 @@ import {
 import type { AuthenticatedRequest } from '../middlewares/auth.middleware';
 import {
   createEmployee,
+  deactivateEmployee,
   getEmployeeById,
   listAttendance,
   listEmployees,
+  reactivateEmployee,
   recordAttendance,
   updateEmployee,
 } from '../services/workforce.service';
@@ -87,6 +89,38 @@ export async function updateEmployeeHandler(
 
     const employeeId = String(req.params.id ?? '');
     const employee = await updateEmployee(req.user.companyId, employeeId, parsed.data);
+    res.status(200).json({ employee });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function deactivateEmployeeHandler(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    if (!req.user) throw new UnauthorizedError();
+
+    const employeeId = String(req.params.id ?? '');
+    const employee = await deactivateEmployee(req.user.companyId, employeeId);
+    res.status(200).json({ employee });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function reactivateEmployeeHandler(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    if (!req.user) throw new UnauthorizedError();
+
+    const employeeId = String(req.params.id ?? '');
+    const employee = await reactivateEmployee(req.user.companyId, employeeId);
     res.status(200).json({ employee });
   } catch (err) {
     next(err);

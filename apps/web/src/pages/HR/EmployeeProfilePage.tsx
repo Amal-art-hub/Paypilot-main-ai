@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import ConfirmDialog from '../../components/ConfirmDialog';
 import { apiRequest } from '../../lib/api';
 
 interface EmployeeDetail {
@@ -72,6 +73,10 @@ export default function EmployeeProfilePage() {
   const [loadedId, setLoadedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [toggling, setToggling] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+
   // 2. id മാറുമ്പോഴെല്ലാം Backend-ൽ നിന്ന് ആ employee-യുടെ മുഴുവൻ profile fetch ചെയ്യുന്നു
   useEffect(() => {
     if (!id) return undefined;
@@ -123,6 +128,27 @@ export default function EmployeeProfilePage() {
 
   const { employee, department, reportingManager, directReports } = profile;
 
+  const isInactive = employee.status === 'INACTIVE';
+
+  const handleToggleStatus = async () => {
+    setToggling(true);
+    setActionError(null);
+    try {
+      const endpoint = isInactive
+        ? `/employees/${employee.id}/reactivate`
+        : `/employees/${employee.id}/deactivate`;
+      const res = await apiRequest<{ employee: EmployeeDetail }>(endpoint, {
+        method: 'PATCH',
+      });
+      setProfile((prev) => (prev ? { ...prev, employee: res.employee } : prev));
+      setConfirmOpen(false);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Failed to update employee status');
+    } finally {
+      setToggling(false);
+    }
+  };
+
   return (
     <div>
       {/* Top Action Bar */}
@@ -147,7 +173,7 @@ export default function EmployeeProfilePage() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
           <Link
             to="/hr/employees"
             className="px-3.5 py-2 rounded-lg border border-gray-200 hover:bg-gray-50 text-xs font-semibold text-gray-600"
@@ -160,6 +186,20 @@ export default function EmployeeProfilePage() {
           >
             Edit Profile
           </Link>
+          <button
+            type="button"
+            onClick={() => {
+              setActionError(null);
+              setConfirmOpen(true);
+            }}
+            className={`px-4 py-2 rounded-lg text-xs font-semibold shadow-xs transition cursor-pointer ${
+              isInactive
+                ? 'border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-[#0E836C]'
+                : 'border border-red-200 bg-red-50 hover:bg-red-100 text-red-600'
+            }`}
+          >
+            {isInactive ? 'Reactivate' : 'Deactivate'}
+          </button>
         </div>
       </div>
 
@@ -328,6 +368,25 @@ export default function EmployeeProfilePage() {
           </div>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={confirmOpen}
+        title={isInactive ? 'Reactivate Employee?' : 'Deactivate Employee?'}
+        message={
+          isInactive
+            ? `Are you sure you want to reactivate ${employee.name} (${employee.employeeCode})? Their status will change back to ACTIVE.`
+            : `Are you sure you want to deactivate ${employee.name} (${employee.employeeCode})? Their historical records will be preserved, and their status will change to INACTIVE.`
+        }
+        confirmLabel={isInactive ? 'Reactivate Employee' : 'Deactivate Employee'}
+        variant={isInactive ? 'primary' : 'danger'}
+        loading={toggling}
+        error={actionError}
+        onConfirm={() => void handleToggleStatus()}
+        onCancel={() => {
+          setConfirmOpen(false);
+          setActionError(null);
+        }}
+      />
     </div>
   );
 }

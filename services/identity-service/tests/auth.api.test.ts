@@ -325,6 +325,24 @@ describe('Identity API (/auth/register, /auth/verify-otp, /auth/resend-otp & /au
 
     expect(forbiddenRes.status).toBe(403);
     expect(forbiddenRes.body.error.code).toBe('FORBIDDEN');
+
+    const allowedEmployeeInvite = await request(app)
+      .post('/auth/users')
+      .set('Authorization', `Bearer ${hrToken}`)
+      .send({
+        name: 'Arjun',
+        email: 'arjun@acme.com',
+        role: 'EMPLOYEE',
+      });
+
+    expect(allowedEmployeeInvite.status).toBe(201);
+    expect(allowedEmployeeInvite.body.user).toMatchObject({
+      companyId: verifyRes.body.user.companyId,
+      name: 'Arjun',
+      email: 'arjun@acme.com',
+      role: 'EMPLOYEE',
+      isVerified: false,
+    });
   });
 
   it('POST /auth/refresh issues rotated tokens and rejects reused old refresh tokens', async () => {

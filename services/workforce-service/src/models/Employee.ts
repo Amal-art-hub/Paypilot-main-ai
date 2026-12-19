@@ -13,6 +13,7 @@ export interface EmployeeDocument extends Document {
   email: string;
   departmentId?: Types.ObjectId;
   department: string;
+  designationId?: Types.ObjectId;
   designation: string;
   reportingManagerId?: Types.ObjectId;
   phone?: string;
@@ -33,6 +34,7 @@ const employeeSchema = new Schema<EmployeeDocument>(
     email: { type: String, required: true, lowercase: true, trim: true },
     departmentId: { type: Schema.Types.ObjectId, ref: 'Department' },
     department: { type: String, required: true, trim: true },
+    designationId: { type: Schema.Types.ObjectId, ref: 'Designation' },
     designation: { type: String, required: true, trim: true },
     reportingManagerId: { type: Schema.Types.ObjectId, ref: 'Employee' },
     phone: { type: String, trim: true },
@@ -47,6 +49,7 @@ const employeeSchema = new Schema<EmployeeDocument>(
 
 employeeSchema.index({ companyId: 1, email: 1 }, { unique: true });
 employeeSchema.index({ companyId: 1, departmentId: 1, status: 1 });
+employeeSchema.index({ companyId: 1, designationId: 1 });
 employeeSchema.index({ companyId: 1, reportingManagerId: 1 });
 
 export const Employee = mongoose.model<EmployeeDocument>('Employee', employeeSchema);

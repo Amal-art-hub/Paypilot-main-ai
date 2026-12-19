@@ -8,6 +8,13 @@ interface DepartmentOption {
   code?: string;
 }
 
+interface DesignationOption {
+  id: string;
+  title: string;
+  code?: string;
+  level?: string;
+}
+
 interface ManagerOption {
   id: string;
   employeeCode?: string;
@@ -30,12 +37,14 @@ interface CreateEmployeeResponse {
 
 export default function AddEmployeePage() {
   const [departments, setDepartments] = useState<DepartmentOption[]>([]);
+  const [designations, setDesignations] = useState<DesignationOption[]>([]);
   const [managers, setManagers] = useState<ManagerOption[]>([]);
   const [loadingOptions, setLoadingOptions] = useState(true);
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
+  const [designationId, setDesignationId] = useState('');
   const [designation, setDesignation] = useState('');
   const [departmentId, setDepartmentId] = useState('');
   const [reportingManagerId, setReportingManagerId] = useState('');
@@ -55,16 +64,22 @@ export default function AddEmployeePage() {
 
     Promise.all([
       apiRequest<{ departments: DepartmentOption[] }>('/departments'),
+      apiRequest<{ designations: DesignationOption[] }>('/designations'),
       apiRequest<{ employees: ManagerOption[] }>('/employees'),
     ])
-      .then(([deptRes, empRes]) => {
+      .then(([deptRes, desigRes, empRes]) => {
         if (!active) return;
         const deptList = Array.isArray(deptRes?.departments) ? deptRes.departments : [];
+        const desigList = Array.isArray(desigRes?.designations) ? desigRes.designations : [];
         const empList = Array.isArray(empRes?.employees) ? empRes.employees : [];
         setDepartments(deptList);
+        setDesignations(desigList);
         setManagers(empList.filter((e) => (e.status ?? 'ACTIVE') !== 'INACTIVE'));
         if (deptList.length > 0) {
           setDepartmentId(deptList[0].id);
+        }
+        if (desigList.length > 0) {
+          setDesignationId(desigList[0].id);
         }
       })
       .catch((err) => {
@@ -92,7 +107,8 @@ export default function AddEmployeePage() {
           name,
           email,
           phone,
-          designation,
+          designationId: designations.length > 0 ? designationId || undefined : undefined,
+          designation: designations.length > 0 ? undefined : designation,
           departmentId,
           reportingManagerId: reportingManagerId || undefined,
           employmentType,
@@ -238,21 +254,39 @@ export default function AddEmployeePage() {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <label
-              htmlFor="designation"
+              htmlFor={designations.length > 0 ? 'designationId' : 'designation'}
               className="block text-xs font-semibold text-gray-700 mb-1.5"
             >
               Designation <span className="text-gray-400">*</span>
             </label>
-            <input
-              id="designation"
-              type="text"
-              required
-              minLength={2}
-              value={designation}
-              onChange={(e) => setDesignation(e.target.value)}
-              placeholder="e.g. Senior Software Engineer"
-              className="w-full px-3.5 py-2.5 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0E836C]/20 focus:border-[#0E836C]"
-            />
+            {designations.length > 0 ? (
+              <select
+                id="designationId"
+                required
+                disabled={loadingOptions}
+                value={designationId}
+                onChange={(e) => setDesignationId(e.target.value)}
+                className="w-full px-3.5 py-2.5 text-sm bg-white border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0E836C]/20 focus:border-[#0E836C] disabled:bg-gray-50"
+              >
+                {designations.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.title}
+                    {item.level ? ` (${item.level})` : ''}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input
+                id="designation"
+                type="text"
+                required
+                minLength={2}
+                value={designation}
+                onChange={(e) => setDesignation(e.target.value)}
+                placeholder="e.g. Senior Software Engineer"
+                className="w-full px-3.5 py-2.5 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0E836C]/20 focus:border-[#0E836C]"
+              />
+            )}
           </div>
 
           <div>

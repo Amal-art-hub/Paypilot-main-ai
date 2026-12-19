@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import ConfirmDialog from '../../components/ConfirmDialog';
 import { apiRequest } from '../../lib/api';
 
 interface DepartmentOption {
@@ -48,6 +49,31 @@ export default function EmployeeDirectoryPage() {
   const [search, setSearch] = useState('');
   const [departmentId, setDepartmentId] = useState('');
   const [status, setStatus] = useState('');
+
+  const [targetEmp, setTargetEmp] = useState<EmployeeItem | null>(null);
+  const [toggling, setToggling] = useState(false);
+  const [toggleError, setToggleError] = useState<string | null>(null);
+
+  const handleConfirmToggle = async () => {
+    if (!targetEmp) return;
+    setToggling(true);
+    setToggleError(null);
+    try {
+      const isInactive = targetEmp.status === 'INACTIVE';
+      const endpoint = isInactive
+        ? `/employees/${targetEmp.id}/reactivate`
+        : `/employees/${targetEmp.id}/deactivate`;
+      const res = await apiRequest<{ employee: EmployeeItem }>(endpoint, {
+        method: 'PATCH',
+      });
+      setEmployees((prev) => prev.map((item) => (item.id === targetEmp.id ? res.employee : item)));
+      setTargetEmp(null);
+    } catch (err) {
+      setToggleError(err instanceof Error ? err.message : 'Failed to update status');
+    } finally {
+      setToggling(false);
+    }
+  };
 
   // Department filter dropdown-ലേക്ക് departments load ചെയ്യുന്നു
   useEffect(() => {
@@ -297,6 +323,20 @@ export default function EmployeeDirectoryPage() {
                       >
                         Edit
                       </Link>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setToggleError(null);
+                          setTargetEmp(emp);
+                        }}
+                        className={`px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer ${
+                          emp.status === 'INACTIVE'
+                            ? 'border-emerald-200 hover:bg-emerald-50 text-[#0E836C]'
+                            : 'border-red-200 hover:bg-red-50 text-red-600'
+                        }`}
+                      >
+                        {emp.status === 'INACTIVE' ? 'Reactivate' : 'Deactivate'}
+                      </button>
                     </td>
                   </tr>
                 ))}
@@ -305,6 +345,27 @@ export default function EmployeeDirectoryPage() {
           </div>
         )}
       </div>
+
+      <ConfirmDialog
+        open={Boolean(targetEmp)}
+        title={targetEmp?.status === 'INACTIVE' ? 'Reactivate Employee?' : 'Deactivate Employee?'}
+        message={
+          targetEmp
+            ? targetEmp.status === 'INACTIVE'
+              ? `Reactivate ${targetEmp.name} (${targetEmp.employeeCode}) back to ACTIVE status?`
+              : `Deactivate ${targetEmp.name} (${targetEmp.employeeCode})? Their status will become INACTIVE.`
+            : ''
+        }
+        confirmLabel={targetEmp?.status === 'INACTIVE' ? 'Reactivate' : 'Deactivate'}
+        variant={targetEmp?.status === 'INACTIVE' ? 'primary' : 'danger'}
+        loading={toggling}
+        error={toggleError}
+        onConfirm={() => void handleConfirmToggle()}
+        onCancel={() => {
+          setTargetEmp(null);
+          setToggleError(null);
+        }}
+      />
     </div>
   );
 }

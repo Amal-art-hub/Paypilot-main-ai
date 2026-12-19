@@ -1,9 +1,11 @@
 import { Router } from 'express';
 import {
   createEmployeeHandler,
+  deactivateEmployeeHandler,
   getEmployeeByIdHandler,
   listAttendanceHandler,
   listEmployeesHandler,
+  reactivateEmployeeHandler,
   recordAttendanceHandler,
   updateEmployeeHandler,
 } from '../controllers/workforce.controller';
@@ -35,5 +37,15 @@ router.get(
 );
 
 router.patch('/employees/:id', requireRole('COMPANY_ADMIN', 'HR_MANAGER'), updateEmployeeHandler);
+router.patch(
+  '/employees/:id/deactivate',
+  requireRole('COMPANY_ADMIN', 'HR_MANAGER'),
+  deactivateEmployeeHandler,
+);
+router.patch(
+  '/employees/:id/reactivate',
+  requireRole('COMPANY_ADMIN', 'HR_MANAGER'),
+  reactivateEmployeeHandler,
+);
 
 export default router;

@@ -10,6 +10,7 @@ function getTargets() {
   return [
     { prefix: '/auth', targetBase: `${identityUrl}/auth` },
     { prefix: '/departments', targetBase: `${workforceUrl}/departments` },
+    { prefix: '/designations', targetBase: `${workforceUrl}/designations` },
     { prefix: '/employees', targetBase: `${workforceUrl}/employees` },
     { prefix: '/attendance', targetBase: `${workforceUrl}/attendance` },
     { prefix: '/salary-structures', targetBase: `${payrollUrl}/salary-structures` },

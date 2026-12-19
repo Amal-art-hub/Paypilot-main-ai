@@ -60,16 +60,27 @@ export async function createDepartment(
 export async function listDepartments(companyId: string): Promise<DepartmentDto[]> {
   const [departments, employees] = await Promise.all([
     Department.find({ companyId }).sort({ createdAt: -1 }),
-    Employee.find({ companyId }).select('department'),
+    Employee.find({ companyId }).select('department departmentId status'),
   ]);
 
-  const counts = new Map<string, number>();
+  const countByDeptId = new Map<string, number>();
+  const countByDeptName = new Map<string, number>();
+
   for (const emp of employees) {
-    const key = emp.department.trim().toLowerCase();
-    counts.set(key, (counts.get(key) ?? 0) + 1);
+    if (emp.departmentId) {
+      const idKey = String(emp.departmentId);
+      countByDeptId.set(idKey, (countByDeptId.get(idKey) ?? 0) + 1);
+    } else {
+      const nameKey = emp.department.trim().toLowerCase();
+      countByDeptName.set(nameKey, (countByDeptName.get(nameKey) ?? 0) + 1);
+    }
   }
 
-  return departments.map((dept) => toDto(dept, counts.get(dept.name.trim().toLowerCase()) ?? 0));
+  return departments.map((dept) => {
+    const idCount = countByDeptId.get(String(dept._id)) ?? 0;
+    const nameCount = countByDeptName.get(dept.name.trim().toLowerCase()) ?? 0;
+    return toDto(dept, idCount + nameCount);
+  });
 }
 
 export async function updateDepartment(
@@ -135,11 +146,15 @@ export async function deleteDepartment(
 
   const assignedCount = await Employee.countDocuments({
     companyId,
-    department: { $regex: `^${escapeRegex(department.name)}$`, $options: 'i' },
+    status: { $ne: 'INACTIVE' },
+    $or: [
+      { departmentId: department._id },
+      { department: { $regex: `^${escapeRegex(department.name)}$`, $options: 'i' } },
+    ],
   });
   if (assignedCount > 0) {
     throw new ConflictError(
-      `Cannot delete "${department.name}" because ${assignedCount} employee(s) are assigned to it. Reassign them first.`,
+      `Cannot delete "${department.name}" because ${assignedCount} active employee(s) are assigned to it. Reassign or deactivate them first.`,
     );
   }
 
