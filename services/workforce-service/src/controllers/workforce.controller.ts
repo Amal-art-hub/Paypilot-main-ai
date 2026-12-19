@@ -3,6 +3,7 @@ import {
   createEmployeeSchema,
   recordAttendanceSchema,
   UnauthorizedError,
+  updateEmployeeSchema,
   ValidationError,
 } from '@paypilot/shared';
 import type { AuthenticatedRequest } from '../middlewares/auth.middleware';
@@ -12,6 +13,7 @@ import {
   listAttendance,
   listEmployees,
   recordAttendance,
+  updateEmployee,
 } from '../services/workforce.service';
 
 export async function createEmployeeHandler(
@@ -65,6 +67,27 @@ export async function getEmployeeByIdHandler(
     const employeeId = String(req.params.id ?? '');
     const result = await getEmployeeById(req.user.companyId, employeeId);
     res.status(200).json(result);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function updateEmployeeHandler(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    if (!req.user) throw new UnauthorizedError();
+
+    const parsed = updateEmployeeSchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw new ValidationError('Invalid employee update data', parsed.error.flatten());
+    }
+
+    const employeeId = String(req.params.id ?? '');
+    const employee = await updateEmployee(req.user.companyId, employeeId, parsed.data);
+    res.status(200).json({ employee });
   } catch (err) {
     next(err);
   }

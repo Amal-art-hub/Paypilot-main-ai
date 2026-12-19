@@ -5,6 +5,7 @@ import {
   listAttendanceHandler,
   listEmployeesHandler,
   recordAttendanceHandler,
+  updateEmployeeHandler,
 } from '../controllers/workforce.controller';
 import { requireAuth, requireRole } from '../middlewares/auth.middleware';
 
@@ -32,5 +33,7 @@ router.get(
   requireRole('COMPANY_ADMIN', 'HR_MANAGER', 'FINANCE_MANAGER'),
   listAttendanceHandler,
 );
+
+router.patch('/employees/:id', requireRole('COMPANY_ADMIN', 'HR_MANAGER'), updateEmployeeHandler);
 
 export default router;

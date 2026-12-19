@@ -8,6 +8,7 @@ import {
   type EmployeeStatus,
   type EmploymentType,
   type RecordAttendanceInput,
+  type UpdateEmployeeInput,
 } from '@paypilot/shared';
 import { Attendance } from '../models/Attendance';
 import { Department } from '../models/Department';
@@ -304,6 +305,92 @@ export async function getEmployeeById(
     reportingManager: managerDoc ? toRelatedDto(managerDoc) : null,
     directReports: directReportDocs.map(toRelatedDto),
   };
+}
+
+export async function updateEmployee(
+  companyId: string,
+  employeeId: string,
+  input: UpdateEmployeeInput,
+): Promise<EmployeeDto> {
+  if (!mongoose.isValidObjectId(employeeId)) {
+    throw new ValidationError('Invalid employee ID');
+  }
+
+  const employee = await Employee.findOne({ _id: employeeId, companyId });
+  if (!employee) {
+    throw new NotFoundError('Employee not found in this company');
+  }
+
+  // 1. Email മാറ്റിയാൽ duplicate ഉണ്ടോ എന്ന് check ചെയ്യുന്നു
+  if (input.email && input.email !== employee.email) {
+    const duplicate = await Employee.findOne({
+      companyId,
+      email: input.email,
+      _id: { $ne: employee._id },
+    });
+    if (duplicate) {
+      throw new ConflictError('Another employee with this email already exists');
+    }
+    employee.email = input.email;
+  }
+
+  // 2. Department മാറ്റിയാൽ verify ചെയ്ത് departmentId + department name sync ചെയ്യുന്നു
+  if (input.departmentId) {
+    if (!mongoose.isValidObjectId(input.departmentId)) {
+      throw new ValidationError('Invalid departmentId');
+    }
+    const dept = await Department.findOne({ _id: input.departmentId, companyId });
+    if (!dept) {
+      throw new NotFoundError('Selected department not found in your company');
+    }
+    employee.departmentId = dept._id;
+    employee.department = dept.name;
+  } else if (input.department) {
+    employee.department = input.department;
+  }
+
+  // 3. Reporting Manager (3 Rules: Self-check, Same company, Active only)
+  let managerName: string | undefined;
+  if (input.reportingManagerId !== undefined) {
+    if (input.reportingManagerId === '' || input.reportingManagerId === null) {
+      employee.reportingManagerId = undefined;
+    } else {
+      if (!mongoose.isValidObjectId(input.reportingManagerId)) {
+        throw new ValidationError('Invalid reportingManagerId');
+      }
+      if (input.reportingManagerId === String(employee._id)) {
+        throw new ValidationError('An employee cannot be their own reporting manager');
+      }
+      const manager = await Employee.findOne({ _id: input.reportingManagerId, companyId });
+      if (!manager) {
+        throw new NotFoundError('Selected reporting manager not found in your company');
+      }
+      if (manager.status === 'INACTIVE') {
+        throw new ValidationError('Cannot assign an inactive employee as reporting manager');
+      }
+      employee.reportingManagerId = manager._id;
+      managerName = manager.name;
+    }
+  } else if (employee.reportingManagerId) {
+    const existingMgr = await Employee.findOne({ _id: employee.reportingManagerId, companyId });
+    managerName = existingMgr?.name;
+  }
+
+  // 4. മറ്റു Profile Fields update ചെയ്യുന്നു
+  if (input.name !== undefined) employee.name = input.name;
+  if (input.designation !== undefined) employee.designation = input.designation;
+  if (input.phone !== undefined) employee.phone = input.phone || undefined;
+  if (input.joiningDate !== undefined) {
+    employee.joiningDate = input.joiningDate ? new Date(input.joiningDate) : undefined;
+  }
+  if (input.employmentType !== undefined) employee.employmentType = input.employmentType;
+  if (input.status !== undefined) {
+    employee.status = input.status;
+    employee.deactivatedAt = input.status === 'INACTIVE' ? new Date() : undefined;
+  }
+
+  await employee.save();
+  return toEmployeeDto(employee, managerName);
 }
 
 export async function recordAttendance(

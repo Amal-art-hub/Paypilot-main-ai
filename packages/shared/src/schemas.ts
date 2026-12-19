@@ -154,3 +154,26 @@ export const updateDepartmentSchema = z
     message: 'At least one field is required to update',
   });
 export type UpdateDepartmentInput = z.infer<typeof updateDepartmentSchema>;
+
+export const updateEmployeeSchema = z
+  .object({
+    name: z.string().trim().min(2).max(100).optional(),
+    email: z.string().trim().toLowerCase().email().optional(),
+    departmentId: z.string().trim().optional(),
+    department: z.string().trim().min(2).max(100).optional(),
+    designation: z.string().trim().min(2).max(100).optional(),
+    reportingManagerId: z.string().trim().nullable().optional().or(z.literal('')),
+    phone: z.string().trim().max(30).optional().or(z.literal('')),
+    joiningDate: z
+      .string()
+      .trim()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, 'Joining date must be YYYY-MM-DD')
+      .optional()
+      .or(z.literal('')),
+    employmentType: z.enum(EMPLOYMENT_TYPES).optional(),
+    status: z.enum(EMPLOYEE_STATUSES).optional(),
+  })
+  .refine((data) => Object.keys(data).length > 0, {
+    message: 'At least one field is required to update',
+  });
+export type UpdateEmployeeInput = z.infer<typeof updateEmployeeSchema>;
