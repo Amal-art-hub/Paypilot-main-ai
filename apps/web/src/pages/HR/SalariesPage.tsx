@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { apiRequest } from '../../lib/api';
 import SalaryRevisionModal, { type SalaryRevisionItem } from '../../components/SalaryRevisionModal';
+import SalaryHistoryModal from '../../components/SalaryHistoryModal';
 
 interface EmployeeItem {
   id: string;
@@ -41,6 +42,7 @@ export default function SalariesPage() {
   const [success, setSuccess] = useState<string | null>(null);
   const [revisions, setRevisions] = useState<SalaryRevisionItem[]>([]);
   const [revisionEmp, setRevisionEmp] = useState<EmployeeItem | null>(null);
+  const [historyEmp, setHistoryEmp] = useState<EmployeeItem | null>(null);
 
   // Assign / Update Salary Modal state
   const [selectedEmp, setSelectedEmp] = useState<EmployeeItem | null>(null);
@@ -279,6 +281,15 @@ export default function SalariesPage() {
                           >
                             {sal ? 'Update Salary' : 'Assign Salary'}
                           </button>
+                          {sal && (
+                            <button
+                              type="button"
+                              onClick={() => setHistoryEmp(emp)}
+                              className="px-3 py-1.5 rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-50 text-xs font-semibold cursor-pointer transition"
+                            >
+                              History
+                            </button>
+                          )}
                           {sal &&
                             (pendingRevisionByEmployeeId.has(emp.id) ? (
                               <span className="px-2.5 py-1.5 rounded-lg bg-amber-50 text-amber-700 text-[11px] font-semibold">
@@ -330,6 +341,7 @@ export default function SalariesPage() {
                     <th className="px-5 py-3">Change</th>
                     <th className="px-5 py-3">Effective Date</th>
                     <th className="px-5 py-3">Reason</th>
+                    <th className="px-5 py-3">Reviewer Note</th>
                     <th className="px-5 py-3">Status</th>
                   </tr>
                 </thead>
@@ -368,12 +380,34 @@ export default function SalariesPage() {
                         <td className="px-5 py-3.5 text-gray-600 max-w-xs truncate">
                           {rev.reason}
                         </td>
+                        <td className="px-5 py-3.5 max-w-xs">
+                          {rev.reviewerComment ? (
+                            <span
+                              className={`text-xs ${
+                                rev.status === 'REJECTED'
+                                  ? 'text-red-600 font-medium'
+                                  : 'text-gray-600'
+                              }`}
+                            >
+                              {rev.reviewerComment}
+                            </span>
+                          ) : (
+                            <span className="text-gray-400">—</span>
+                          )}
+                        </td>
                         <td className="px-5 py-3.5">
                           <span
                             className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${statusStyle}`}
                           >
                             {rev.status}
                           </span>
+                          {rev.status === 'APPROVED' && (
+                            <p className="text-[10px] text-gray-400 mt-0.5">
+                              {rev.appliedToStructure
+                                ? 'Applied'
+                                : `Scheduled (${rev.effectiveDate})`}
+                            </p>
+                          )}
                         </td>
                       </tr>
                     );
@@ -384,6 +418,11 @@ export default function SalariesPage() {
           )}
         </div>
       </div>
+
+      {/* Salary History & Revision Audit Trail Modal */}
+      {historyEmp && (
+        <SalaryHistoryModal employee={historyEmp} onClose={() => setHistoryEmp(null)} />
+      )}
 
       {/* Request Salary Revision Modal */}
       {revisionEmp && salaryByEmployeeId.get(revisionEmp.id) && (

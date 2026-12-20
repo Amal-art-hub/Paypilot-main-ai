@@ -239,3 +239,13 @@ export const createSalaryRevisionSchema = z
     },
   );
 export type CreateSalaryRevisionInput = z.infer<typeof createSalaryRevisionSchema>;
+
+export const approveSalaryRevisionSchema = z.object({
+  comment: z.string().trim().max(500).optional().or(z.literal('')),
+});
+export type ApproveSalaryRevisionInput = z.infer<typeof approveSalaryRevisionSchema>;
+
+export const rejectSalaryRevisionSchema = z.object({
+  comment: z.string().trim().min(3, 'Rejection reason must be at least 3 characters').max(500),
+});
+export type RejectSalaryRevisionInput = z.infer<typeof rejectSalaryRevisionSchema>;

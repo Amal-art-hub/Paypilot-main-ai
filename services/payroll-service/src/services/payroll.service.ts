@@ -1,8 +1,12 @@
+import mongoose from 'mongoose';
 import {
   ConflictError,
+  ForbiddenError,
   NotFoundError,
+  type ApproveSalaryRevisionInput,
   type CreateSalaryRevisionInput,
   type GeneratePayrollInput,
+  type RejectSalaryRevisionInput,
   type SalaryRevisionStatus,
   type UpsertSalaryStructureInput,
 } from '@paypilot/shared';
@@ -188,6 +192,7 @@ export async function upsertSalaryStructure(
 }
 
 export async function listSalaryStructures(companyId: string): Promise<SalaryStructureDto[]> {
+  await syncDueSalaryRevisions(companyId);
   const docs = await SalaryStructure.find({ companyId }).sort({ updatedAt: -1 });
   return docs.map(toSalaryDto);
 }
@@ -195,15 +200,22 @@ export async function listSalaryStructures(companyId: string): Promise<SalaryStr
 export async function getEmployeeSalaryWithHistory(
   companyId: string,
   employeeId: string,
-): Promise<{ salaryStructure: SalaryStructureDto | null; history: SalaryHistoryDto[] }> {
-  const [doc, historyDocs] = await Promise.all([
+): Promise<{
+  salaryStructure: SalaryStructureDto | null;
+  history: SalaryHistoryDto[];
+  revisions: SalaryRevisionDto[];
+}> {
+  await syncDueSalaryRevisions(companyId, employeeId);
+  const [doc, historyDocs, revisionDocs] = await Promise.all([
     SalaryStructure.findOne({ companyId, employeeId }),
     SalaryHistory.find({ companyId, employeeId }).sort({ createdAt: -1 }),
+    SalaryRevision.find({ companyId, employeeId }).sort({ createdAt: -1 }),
   ]);
 
   return {
     salaryStructure: doc ? toSalaryDto(doc) : null,
     history: historyDocs.map(toHistoryDto),
+    revisions: revisionDocs.map(toRevisionDto),
   };
 }
 
@@ -211,6 +223,7 @@ export async function generatePayroll(
   companyId: string,
   input: GeneratePayrollInput,
 ): Promise<PayrollRecordDto> {
+  await syncDueSalaryRevisions(companyId, input.employeeId);
   const salary = await SalaryStructure.findOne({ companyId, employeeId: input.employeeId });
   if (!salary) {
     throw new NotFoundError('Salary structure not found for this employee');
@@ -374,10 +387,149 @@ export async function listSalaryRevisions(
   companyId: string,
   filters?: { employeeId?: string; status?: SalaryRevisionStatus },
 ): Promise<SalaryRevisionDto[]> {
+  await syncDueSalaryRevisions(companyId, filters?.employeeId);
   const query: Record<string, unknown> = { companyId };
   if (filters?.employeeId) query.employeeId = filters.employeeId;
   if (filters?.status) query.status = filters.status;
 
   const docs = await SalaryRevision.find(query).sort({ createdAt: -1 });
   return docs.map(toRevisionDto);
+}
+
+export async function syncDueSalaryRevisions(
+  companyId: string,
+  employeeId?: string,
+  asOfDate?: string,
+): Promise<number> {
+  const cutoff = asOfDate || new Date().toISOString().slice(0, 10);
+  const query: Record<string, unknown> = {
+    companyId,
+    status: 'APPROVED',
+    appliedToStructure: false,
+    effectiveDate: { $lte: cutoff },
+  };
+  if (employeeId) query.employeeId = employeeId;
+
+  const dueDocs = await SalaryRevision.find(query).sort({ effectiveDate: 1, createdAt: 1 });
+  for (const doc of dueDocs) {
+    await applyRevisionToSalaryStructure(doc, doc.reviewedBy);
+  }
+  return dueDocs.length;
+}
+
+export async function applyRevisionToSalaryStructure(
+  doc: SalaryRevisionDocument,
+  actorUserId?: string,
+): Promise<void> {
+  if (doc.appliedToStructure) return;
+
+  await SalaryStructure.findOneAndUpdate(
+    { companyId: doc.companyId, employeeId: doc.employeeId },
+    {
+      $set: {
+        basic: doc.proposedSalary.basic,
+        hra: doc.proposedSalary.hra,
+        allowances: doc.proposedSalary.allowances,
+        deductions: doc.proposedSalary.deductions,
+        effectiveFrom: doc.effectiveDate,
+      },
+    },
+    { upsert: true, new: true },
+  );
+
+  await SalaryHistory.updateMany(
+    { companyId: doc.companyId, employeeId: doc.employeeId, effectiveTo: { $exists: false } },
+    { $set: { effectiveTo: doc.effectiveDate } },
+  );
+
+  await SalaryHistory.create({
+    companyId: doc.companyId,
+    employeeId: doc.employeeId,
+    basic: doc.proposedSalary.basic,
+    hra: doc.proposedSalary.hra,
+    allowances: doc.proposedSalary.allowances,
+    deductions: doc.proposedSalary.deductions,
+    grossSalary: doc.proposedSalary.grossSalary,
+    netSalary: doc.proposedSalary.netSalary,
+    effectiveFrom: doc.effectiveDate,
+    source: 'REVISION',
+    revisionId: String(doc._id),
+    changedBy: actorUserId || doc.reviewedBy,
+    note: doc.reason,
+  });
+
+  doc.appliedToStructure = true;
+  doc.appliedAt = new Date();
+  await doc.save();
+}
+
+export async function approveSalaryRevision(
+  companyId: string,
+  revisionId: string,
+  input: ApproveSalaryRevisionInput,
+  reviewerUserId: string,
+): Promise<SalaryRevisionDto> {
+  if (!mongoose.Types.ObjectId.isValid(revisionId)) {
+    throw new NotFoundError('Salary revision request not found');
+  }
+
+  const doc = await SalaryRevision.findOne({ _id: revisionId, companyId });
+  if (!doc) {
+    throw new NotFoundError('Salary revision request not found');
+  }
+
+  if (doc.status !== 'PENDING') {
+    throw new ConflictError('Only pending salary revision requests can be reviewed');
+  }
+
+  if (doc.requestedBy === reviewerUserId) {
+    throw new ForbiddenError('You cannot approve your own salary revision request');
+  }
+
+  doc.status = 'APPROVED';
+  doc.reviewedBy = reviewerUserId;
+  doc.reviewedAt = new Date();
+  if (input.comment && input.comment.trim()) {
+    doc.reviewerComment = input.comment.trim();
+  }
+  await doc.save();
+
+  const today = new Date().toISOString().slice(0, 10);
+  if (doc.effectiveDate <= today) {
+    await applyRevisionToSalaryStructure(doc, reviewerUserId);
+  }
+
+  return toRevisionDto(doc);
+}
+
+export async function rejectSalaryRevision(
+  companyId: string,
+  revisionId: string,
+  input: RejectSalaryRevisionInput,
+  reviewerUserId: string,
+): Promise<SalaryRevisionDto> {
+  if (!mongoose.Types.ObjectId.isValid(revisionId)) {
+    throw new NotFoundError('Salary revision request not found');
+  }
+
+  const doc = await SalaryRevision.findOne({ _id: revisionId, companyId });
+  if (!doc) {
+    throw new NotFoundError('Salary revision request not found');
+  }
+
+  if (doc.status !== 'PENDING') {
+    throw new ConflictError('Only pending salary revision requests can be reviewed');
+  }
+
+  if (doc.requestedBy === reviewerUserId) {
+    throw new ForbiddenError('You cannot reject your own salary revision request');
+  }
+
+  doc.status = 'REJECTED';
+  doc.reviewedBy = reviewerUserId;
+  doc.reviewedAt = new Date();
+  doc.reviewerComment = input.comment.trim();
+  await doc.save();
+
+  return toRevisionDto(doc);
 }

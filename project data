@@ -123,3 +123,49 @@ A: ആദ്യമായി salary assign ചെയ്യാനും, പിന
 ഇതിൽ ഏതെങ്കിലും ഒരു step ഒന്നുകൂടി detail ആയി അറിയണോ? അല്ലെങ്കിൽ ഇത് clear ആണെങ്കിൽ നമുക്ക് Step 1 commit ചെയ്തിട്ട് Step 2 (Salary Revision Requests) തുടങ്ങാം!
 
 
+Question 1: "How do you isolate data between Company A and Company B (Multi-Tenancy)? Show me the code."
+Files to open in VS Code:
+services/payroll-service/src/middlewares/auth.middleware.ts (requireAuth)
+
+
+
+
+
+Question 1: "How do you isolate data between Company A and Company B (Multi-Tenancy)? Show me the code."
+Files to open in VS Code:
+services/payroll-service/src/middlewares/auth.middleware.ts (requireAuth)
+services/payroll-service/src/services/payroll.service.ts
+services/payroll-service/src/models/SalaryStructure.ts
+What to explain:
+companyId is never taken from req.body (because a hacker can fake it).
+requireAuth verifies the signed JWT and puts companyId into req.user.companyId.
+Every MongoDB query (find, findOne, findOneAndUpdate) filters by { companyId, ... }, and unique indexes are scoped per company ({ companyId: 1, employeeId: 1 }).
+Question 2: "How do you stop HR from approving their own salary raise (RBAC & Separation of Duties)? Show me where it's blocked."
+Files to open in VS Code (3 layers of protection!):
+Frontend Guard: apps/web/src/App.tsx ➔ <ProtectedRoute allowedRoles={['FINANCE_MANAGER']}> blocks HR from even opening /finance/revisions.
+Backend Role Guard: services/payroll-service/src/routes/payroll.routes.ts ➔ requireRole('COMPANY_ADMIN', 'FINANCE_MANAGER') returns 403 Forbidden if HR calls the API directly via Postman.
+Self-Approval Block: services/payroll-service/src/services/payroll.service.ts ➔ if (doc.requestedBy === reviewerUserId) throw new ForbiddenError(...) blocks even an Admin from approving a request they submitted themselves!
+Question 3: "Why do you have 3 separate salary models (SalaryStructure, SalaryHistory, SalaryRevision)? How do previous salaries stay available?"
+Files to open in VS Code:
+SalaryStructure.ts — Whiteboard (1 current active salary per employee for fast payroll lookups).
+SalaryHistory.ts — Bank Passbook (append-only ledger; never overwritten; stores effectiveFrom, effectiveTo, source, changedBy, revisionId).
+SalaryRevision.ts — Raise Request Slip (stores previousSalary vs proposedSalary, reason, reviewerComment, status).
+payroll.service.ts — applyRevisionToSalaryStructure — shows how approving updates the active structure, closes the previous history entry (effectiveTo), and inserts a new REVISION history snapshot.
+Question 4: "How does Effective Date work? What if Finance approves a raise dated next month?"
+Files to open in VS Code:
+payroll.service.ts — approveSalaryRevision:
+If effectiveDate <= today ➔ calls applyRevisionToSalaryStructure immediately (appliedToStructure = true).
+If effectiveDate > today ➔ marks APPROVED but keeps appliedToStructure = false (Scheduled) so current salary does NOT change early!
+payroll.service.ts — syncDueSalaryRevisions:
+Runs automatically whenever salaries/revisions are fetched or payroll is generated — the day effectiveDate <= today arrives, scheduled approved revisions automatically apply in date order!
+Question 5: "How does React talk to multiple Microservices (workforce + payroll), and where do you validate input?"
+Files to open in VS Code:
+Frontend API Client + Token Refresh: apps/web/src/lib/api.ts — attaches Authorization: Bearer <token> and handles 401 silent refresh using refreshInFlight lock.
+API Gateway Routing: apps/api-gateway/src/routes/proxy.routes.ts — routes /employees, /departments, /designations ➔ Workforce Service (4002) and /salary-structures, /salary-revisions, /payroll ➔ Payroll Service (4003).
+Shared Zod Validation: packages/shared/src/schemas.ts — validates numbers >= 0, deductions <= gross, YYYY-MM-DD dates, and required rejection reasons on the backend (so nobody can bypass frontend validation via Postman!).
+
+(Bonus Week 2 question to keep handy: Soft Delete vs Hard Delete — deactivateEmployee toggles status: 'INACTIVE' instead of deleting so salary/payroll history never breaks, and deleteDepartment blocks deletion with 409 Conflict if active employees are still assigned!)
+
+Want to save today's work to GitHub first, and then practice Question 1 → Question 5 one by one in simple Malayalam until you can explain every single one without looking at notes?
+
+   

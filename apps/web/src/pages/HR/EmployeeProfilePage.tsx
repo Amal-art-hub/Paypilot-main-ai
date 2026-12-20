@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import ConfirmDialog from '../../components/ConfirmDialog';
+import SalaryHistoryModal, { type SalaryHistoryItem } from '../../components/SalaryHistoryModal';
 import { apiRequest } from '../../lib/api';
 
 interface EmployeeDetail {
@@ -45,6 +46,28 @@ interface EmployeeProfileResponse {
   directReports: RelatedEmployee[];
 }
 
+interface EmployeeCompensationResponse {
+  salaryStructure: {
+    id: string;
+    basic: number;
+    hra: number;
+    allowances: number;
+    deductions: number;
+    grossSalary: number;
+    netSalary: number;
+    effectiveFrom: string;
+  } | null;
+  history: SalaryHistoryItem[];
+}
+
+function formatINR(amount: number): string {
+  return new Intl.NumberFormat('en-IN', {
+    style: 'currency',
+    currency: 'INR',
+    maximumFractionDigits: 0,
+  }).format(amount);
+}
+
 const STATUS_BADGE: Record<EmployeeDetail['status'], string> = {
   ACTIVE: 'bg-emerald-50 text-[#0E836C]',
   ON_LEAVE: 'bg-amber-50 text-amber-700',
@@ -70,6 +93,8 @@ export default function EmployeeProfilePage() {
   const { id } = useParams<{ id: string }>();
 
   const [profile, setProfile] = useState<EmployeeProfileResponse | null>(null);
+  const [compensation, setCompensation] = useState<EmployeeCompensationResponse | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [loadedId, setLoadedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -82,16 +107,21 @@ export default function EmployeeProfilePage() {
     if (!id) return undefined;
     let active = true;
 
-    apiRequest<EmployeeProfileResponse>(`/employees/${id}`)
-      .then((res) => {
+    Promise.all([
+      apiRequest<EmployeeProfileResponse>(`/employees/${id}`),
+      apiRequest<EmployeeCompensationResponse>(`/salary-structures/${id}`).catch(() => null),
+    ])
+      .then(([res, compRes]) => {
         if (!active) return;
         setProfile(res);
+        setCompensation(compRes);
         setError(null);
         setLoadedId(id);
       })
       .catch((err) => {
         if (!active) return;
         setProfile(null);
+        setCompensation(null);
         setError(err instanceof Error ? err.message : 'Failed to load employee profile');
         setLoadedId(id);
       });
@@ -271,6 +301,98 @@ export default function EmployeeProfilePage() {
             </dl>
           </div>
 
+          {/* Compensation Summary Card */}
+          <div className="rounded-2xl bg-white border border-gray-100 p-6 shadow-xs">
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+              <div>
+                <h2 className="text-sm font-bold text-gray-900">Compensation Summary</h2>
+                <p className="text-xs text-gray-500 mt-0.5">
+                  Current active salary structure and historical revision ledger
+                </p>
+              </div>
+              <Link
+                to="/hr/salaries"
+                className="text-xs font-semibold text-[#0E836C] hover:underline"
+              >
+                Manage in Salaries →
+              </Link>
+            </div>
+
+            {compensation?.salaryStructure ? (
+              <div>
+                <div className="flex flex-wrap items-baseline justify-between gap-3 pb-4 mb-4 border-b border-gray-100">
+                  <div>
+                    <p className="text-[11px] font-medium text-gray-400 uppercase tracking-wider">
+                      Monthly Net Salary
+                    </p>
+                    <p className="text-2xl font-bold text-[#0E836C] mt-1">
+                      {formatINR(compensation.salaryStructure.netSalary)}
+                    </p>
+                  </div>
+                  <div className="text-xs sm:text-right">
+                    <p className="text-gray-600">
+                      Gross:{' '}
+                      <span className="font-semibold text-gray-900">
+                        {formatINR(compensation.salaryStructure.grossSalary)}
+                      </span>
+                    </p>
+                    <p className="text-[11px] text-gray-400 mt-0.5">
+                      Effective from {compensation.salaryStructure.effectiveFrom}
+                    </p>
+                  </div>
+                </div>
+
+                <dl className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs mb-4">
+                  <div>
+                    <dt className="text-gray-400 font-medium">Basic</dt>
+                    <dd className="text-gray-900 font-semibold mt-1">
+                      {formatINR(compensation.salaryStructure.basic)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-gray-400 font-medium">HRA</dt>
+                    <dd className="text-gray-900 font-semibold mt-1">
+                      {formatINR(compensation.salaryStructure.hra)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-gray-400 font-medium">Allowances</dt>
+                    <dd className="text-gray-900 font-semibold mt-1">
+                      {formatINR(compensation.salaryStructure.allowances)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-gray-400 font-medium">Deductions</dt>
+                    <dd className="text-red-600 font-semibold mt-1">
+                      -{formatINR(compensation.salaryStructure.deductions)}
+                    </dd>
+                  </div>
+                </dl>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-gray-100">
+                  <p className="text-[11px] text-gray-500">
+                    {compensation.history.length} historical snapshot
+                    {compensation.history.length === 1 ? '' : 's'} recorded
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setHistoryOpen(true)}
+                    className="px-3.5 py-1.5 rounded-lg border border-[#0E836C] text-[#0E836C] hover:bg-emerald-50 text-xs font-semibold cursor-pointer transition"
+                  >
+                    View Salary History & Audit Trail
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="rounded-xl bg-[#F8FAFC] border border-dashed border-gray-200 p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+                <p className="text-gray-500">No salary structure assigned yet.</p>
+                <Link to="/hr/salaries" className="font-semibold text-[#0E836C] hover:underline">
+                  Assign Salary →
+                </Link>
+              </div>
+            )}
+          </div>
+
           {/* Direct Reports Section */}
           <div className="rounded-2xl bg-white border border-gray-100 p-6 shadow-xs">
             <div className="flex items-center justify-between mb-4">
@@ -368,6 +490,18 @@ export default function EmployeeProfilePage() {
           </div>
         </div>
       </div>
+
+      {historyOpen && (
+        <SalaryHistoryModal
+          employee={{
+            id: employee.id,
+            name: employee.name,
+            employeeCode: employee.employeeCode,
+            designation: employee.designation,
+          }}
+          onClose={() => setHistoryOpen(false)}
+        />
+      )}
 
       <ConfirmDialog
         open={confirmOpen}

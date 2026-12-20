@@ -1,7 +1,9 @@
 import type { NextFunction, Response } from 'express';
 import {
+  approveSalaryRevisionSchema,
   createSalaryRevisionSchema,
   generatePayrollSchema,
+  rejectSalaryRevisionSchema,
   SALARY_REVISION_STATUSES,
   UnauthorizedError,
   upsertSalaryStructureSchema,
@@ -10,12 +12,14 @@ import {
 } from '@paypilot/shared';
 import type { AuthenticatedRequest } from '../middlewares/auth.middleware';
 import {
+  approveSalaryRevision,
   createSalaryRevision,
   generatePayroll,
   getEmployeeSalaryWithHistory,
   listPayrollRecords,
   listSalaryRevisions,
   listSalaryStructures,
+  rejectSalaryRevision,
   upsertSalaryStructure,
 } from '../services/payroll.service';
 
@@ -111,6 +115,58 @@ export async function listSalaryRevisionsHandler(
 
     const revisions = await listSalaryRevisions(req.user.companyId, { employeeId, status });
     res.status(200).json({ revisions });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function approveSalaryRevisionHandler(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    if (!req.user) throw new UnauthorizedError();
+
+    const parsed = approveSalaryRevisionSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      throw new ValidationError('Invalid approval input', parsed.error.flatten());
+    }
+
+    const revisionId = String(req.params.id ?? '');
+    const revision = await approveSalaryRevision(
+      req.user.companyId,
+      revisionId,
+      parsed.data,
+      req.user.userId,
+    );
+    res.status(200).json({ revision });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function rejectSalaryRevisionHandler(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    if (!req.user) throw new UnauthorizedError();
+
+    const parsed = rejectSalaryRevisionSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      throw new ValidationError('Rejection reason is required', parsed.error.flatten());
+    }
+
+    const revisionId = String(req.params.id ?? '');
+    const revision = await rejectSalaryRevision(
+      req.user.companyId,
+      revisionId,
+      parsed.data,
+      req.user.userId,
+    );
+    res.status(200).json({ revision });
   } catch (err) {
     next(err);
   }

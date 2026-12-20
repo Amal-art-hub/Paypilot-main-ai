@@ -16,6 +16,9 @@ import EmployeeDirectoryPage from './pages/HR/EmployeeDirectoryPage';
 import EmployeeProfilePage from './pages/HR/EmployeeProfilePage';
 import EditEmployeePage from './pages/HR/EditEmployeePage';
 import SalariesPage from './pages/HR/SalariesPage';
+import { FINANCE_NAV_ITEMS } from './config/financeNav';
+import FinanceDashboardPage from './pages/Finance/FinanceDashboardPage';
+import SalaryApprovalsPage from './pages/Finance/SalaryApprovalsPage';
 
 export default function App() {
   return (
@@ -61,24 +64,23 @@ export default function App() {
           <Route path="*" element={<Navigate to="/hr" replace />} />
         </Route>
 
+        {/* Finance Portal — Nested Routes inside Reusable DashboardLayout */}
         <Route
           path="/finance"
           element={
             <ProtectedRoute allowedRoles={['FINANCE_MANAGER']}>
-              <RoleWorkspacePage
-                portalLabel="Finance Portal"
-                title="Finance Manager Dashboard"
-                subtitle="Generate monthly payroll runs, investigate AI audit anomalies, and approve payouts."
-                responsibilities={[
-                  'Generate monthly payroll calculations',
-                  'Review AI payroll anomaly & risk audit reports',
-                  'Approve or reject payroll runs and record payment status',
-                  'Scoped strictly to your company tenant',
-                ]}
+              <DashboardLayout
+                portalName="Finance Portal"
+                roleLabel="Finance Manager"
+                navItems={FINANCE_NAV_ITEMS}
               />
             </ProtectedRoute>
           }
-        />
+        >
+          <Route index element={<FinanceDashboardPage />} />
+          <Route path="revisions" element={<SalaryApprovalsPage />} />
+          <Route path="*" element={<Navigate to="/finance" replace />} />
+        </Route>
 
         <Route
           path="/employee"
