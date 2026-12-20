@@ -15,6 +15,7 @@ function getTargets() {
     { prefix: '/attendance', targetBase: `${workforceUrl}/attendance` },
     { prefix: '/salary-structures', targetBase: `${payrollUrl}/salary-structures` },
     { prefix: '/payroll', targetBase: `${payrollUrl}/payroll` },
+    { prefix: '/salary-revisions', targetBase: `${payrollUrl}/salary-revisions` },
   ];
 }
 

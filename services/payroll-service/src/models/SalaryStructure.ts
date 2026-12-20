@@ -7,6 +7,7 @@ export interface SalaryStructureDocument extends Document {
   hra: number;
   allowances: number;
   deductions: number;
+  effectiveFrom: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -19,6 +20,11 @@ const salaryStructureSchema = new Schema<SalaryStructureDocument>(
     hra: { type: Number, required: true, min: 0 },
     allowances: { type: Number, required: true, min: 0 },
     deductions: { type: Number, required: true, min: 0 },
+    effectiveFrom: {
+      type: String,
+      required: true,
+      default: () => new Date().toISOString().slice(0, 10),
+    },
   },
   { timestamps: true },
 );

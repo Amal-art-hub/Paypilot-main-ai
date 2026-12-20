@@ -123,13 +123,23 @@ export const recordAttendanceSchema = z
   });
 export type RecordAttendanceInput = z.infer<typeof recordAttendanceSchema>;
 
-export const upsertSalaryStructureSchema = z.object({
-  employeeId: z.string().trim().min(1),
-  basic: z.number().min(0),
-  hra: z.number().min(0),
-  allowances: z.number().min(0),
-  deductions: z.number().min(0),
-});
+export const upsertSalaryStructureSchema = z
+  .object({
+    employeeId: z.string().trim().min(1),
+    basic: z.number().min(0),
+    hra: z.number().min(0),
+    allowances: z.number().min(0),
+    deductions: z.number().min(0),
+    effectiveFrom: z
+      .string()
+      .trim()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, 'effectiveFrom must be YYYY-MM-DD')
+      .optional(),
+  })
+  .refine((data) => data.deductions <= data.basic + data.hra + data.allowances, {
+    message: 'Deductions cannot exceed gross salary',
+    path: ['deductions'],
+  });
 export type UpsertSalaryStructureInput = z.infer<typeof upsertSalaryStructureSchema>;
 
 export const generatePayrollSchema = z.object({
@@ -203,3 +213,29 @@ export const updateEmployeeSchema = z
     message: 'At least one field is required to update',
   });
 export type UpdateEmployeeInput = z.infer<typeof updateEmployeeSchema>;
+
+export const SALARY_REVISION_STATUSES = ['PENDING', 'APPROVED', 'REJECTED'] as const;
+export type SalaryRevisionStatus = (typeof SALARY_REVISION_STATUSES)[number];
+
+export const createSalaryRevisionSchema = z
+  .object({
+    employeeId: z.string().trim().min(1),
+    proposedBasic: z.number().min(0),
+    proposedHra: z.number().min(0),
+    proposedAllowances: z.number().min(0),
+    proposedDeductions: z.number().min(0),
+    reason: z.string().trim().min(3, 'Reason must be at least 3 characters').max(500),
+    effectiveDate: z
+      .string()
+      .trim()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, 'Effective date must be in YYYY-MM-DD format'),
+  })
+  .refine(
+    (data) =>
+      data.proposedDeductions <= data.proposedBasic + data.proposedHra + data.proposedAllowances,
+    {
+      message: 'Proposed deductions cannot exceed proposed gross salary',
+      path: ['proposedDeductions'],
+    },
+  );
+export type CreateSalaryRevisionInput = z.infer<typeof createSalaryRevisionSchema>;

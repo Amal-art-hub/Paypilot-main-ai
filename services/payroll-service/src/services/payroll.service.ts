@@ -1,11 +1,23 @@
 import {
   ConflictError,
   NotFoundError,
+  type CreateSalaryRevisionInput,
   type GeneratePayrollInput,
+  type SalaryRevisionStatus,
   type UpsertSalaryStructureInput,
 } from '@paypilot/shared';
 import { PayrollRecord, type PayrollRecordDocument } from '../models/PayrollRecord';
-import { SalaryStructure } from '../models/SalaryStructure';
+import {
+  SalaryHistory,
+  type SalaryHistoryDocument,
+  type SalaryHistorySource,
+} from '../models/SalaryHistory';
+import {
+  SalaryRevision,
+  type SalaryRevisionDocument,
+  type SalarySnapshotSchemaType,
+} from '../models/SalaryRevision';
+import { SalaryStructure, type SalaryStructureDocument } from '../models/SalaryStructure';
 import { calculatePayroll } from './payrollCalculator';
 
 export interface SalaryStructureDto {
@@ -16,6 +28,29 @@ export interface SalaryStructureDto {
   hra: number;
   allowances: number;
   deductions: number;
+  grossSalary: number;
+  netSalary: number;
+  effectiveFrom: string;
+  updatedAt?: Date;
+}
+
+export interface SalaryHistoryDto {
+  id: string;
+  companyId: string;
+  employeeId: string;
+  basic: number;
+  hra: number;
+  allowances: number;
+  deductions: number;
+  grossSalary: number;
+  netSalary: number;
+  effectiveFrom: string;
+  effectiveTo?: string;
+  source: SalaryHistorySource;
+  revisionId?: string;
+  changedBy?: string;
+  note?: string;
+  createdAt: Date;
 }
 
 export interface PayrollRecordDto {
@@ -34,6 +69,55 @@ export interface PayrollRecordDto {
   deductions: number;
   netSalary: number;
   status: 'DRAFT' | 'APPROVED';
+}
+
+export function computeSalaryTotals(input: {
+  basic: number;
+  hra: number;
+  allowances: number;
+  deductions: number;
+}) {
+  const grossSalary = input.basic + input.hra + input.allowances;
+  const netSalary = Math.max(0, grossSalary - input.deductions);
+  return { grossSalary, netSalary };
+}
+
+function toSalaryDto(doc: SalaryStructureDocument): SalaryStructureDto {
+  const { grossSalary, netSalary } = computeSalaryTotals(doc);
+  return {
+    id: String(doc._id),
+    companyId: doc.companyId,
+    employeeId: doc.employeeId,
+    basic: doc.basic,
+    hra: doc.hra,
+    allowances: doc.allowances,
+    deductions: doc.deductions,
+    grossSalary,
+    netSalary,
+    effectiveFrom: doc.effectiveFrom,
+    updatedAt: doc.updatedAt,
+  };
+}
+
+function toHistoryDto(doc: SalaryHistoryDocument): SalaryHistoryDto {
+  return {
+    id: String(doc._id),
+    companyId: doc.companyId,
+    employeeId: doc.employeeId,
+    basic: doc.basic,
+    hra: doc.hra,
+    allowances: doc.allowances,
+    deductions: doc.deductions,
+    grossSalary: doc.grossSalary,
+    netSalary: doc.netSalary,
+    effectiveFrom: doc.effectiveFrom,
+    effectiveTo: doc.effectiveTo,
+    source: doc.source,
+    revisionId: doc.revisionId,
+    changedBy: doc.changedBy,
+    note: doc.note,
+    createdAt: doc.createdAt,
+  };
 }
 
 function toPayrollDto(doc: PayrollRecordDocument): PayrollRecordDto {
@@ -59,7 +143,11 @@ function toPayrollDto(doc: PayrollRecordDocument): PayrollRecordDto {
 export async function upsertSalaryStructure(
   companyId: string,
   input: UpsertSalaryStructureInput,
+  actorUserId?: string,
 ): Promise<SalaryStructureDto> {
+  const effectiveFrom = input.effectiveFrom || new Date().toISOString().slice(0, 10);
+  const existing = await SalaryStructure.findOne({ companyId, employeeId: input.employeeId });
+
   const doc = await SalaryStructure.findOneAndUpdate(
     { companyId, employeeId: input.employeeId },
     {
@@ -68,19 +156,54 @@ export async function upsertSalaryStructure(
         hra: input.hra,
         allowances: input.allowances,
         deductions: input.deductions,
+        effectiveFrom,
       },
     },
     { upsert: true, new: true },
   );
 
-  return {
-    id: String(doc._id),
-    companyId: doc.companyId,
-    employeeId: doc.employeeId,
+  // പഴയ open history entry close ചെയ്ത്, പുതിയ salary snapshot Passbook-ൽ save ചെയ്യുന്നു
+  await SalaryHistory.updateMany(
+    { companyId, employeeId: input.employeeId, effectiveTo: { $exists: false } },
+    { $set: { effectiveTo: effectiveFrom } },
+  );
+
+  const { grossSalary, netSalary } = computeSalaryTotals(doc);
+  await SalaryHistory.create({
+    companyId,
+    employeeId: input.employeeId,
     basic: doc.basic,
     hra: doc.hra,
     allowances: doc.allowances,
     deductions: doc.deductions,
+    grossSalary,
+    netSalary,
+    effectiveFrom,
+    source: existing ? 'DIRECT_UPDATE' : 'INITIAL',
+    changedBy: actorUserId,
+    note: existing ? 'Direct salary structure update' : 'Initial salary structure assigned',
+  });
+
+  return toSalaryDto(doc);
+}
+
+export async function listSalaryStructures(companyId: string): Promise<SalaryStructureDto[]> {
+  const docs = await SalaryStructure.find({ companyId }).sort({ updatedAt: -1 });
+  return docs.map(toSalaryDto);
+}
+
+export async function getEmployeeSalaryWithHistory(
+  companyId: string,
+  employeeId: string,
+): Promise<{ salaryStructure: SalaryStructureDto | null; history: SalaryHistoryDto[] }> {
+  const [doc, historyDocs] = await Promise.all([
+    SalaryStructure.findOne({ companyId, employeeId }),
+    SalaryHistory.find({ companyId, employeeId }).sort({ createdAt: -1 }),
+  ]);
+
+  return {
+    salaryStructure: doc ? toSalaryDto(doc) : null,
+    history: historyDocs.map(toHistoryDto),
   };
 }
 
@@ -138,4 +261,123 @@ export async function listPayrollRecords(
 
   const docs = await PayrollRecord.find(query).sort({ createdAt: -1 });
   return docs.map(toPayrollDto);
+}
+
+export interface SalaryRevisionDto {
+  id: string;
+  companyId: string;
+  employeeId: string;
+  previousSalary: SalarySnapshotSchemaType;
+  proposedSalary: SalarySnapshotSchemaType;
+  netDelta: number;
+  percentageChange: number;
+  reason: string;
+  effectiveDate: string;
+  status: SalaryRevisionStatus;
+  appliedToStructure: boolean;
+  appliedAt?: Date;
+  requestedBy: string;
+  reviewedBy?: string;
+  reviewedAt?: Date;
+  reviewerComment?: string;
+  createdAt: Date;
+}
+
+function toRevisionDto(doc: SalaryRevisionDocument): SalaryRevisionDto {
+  const prevNet = doc.previousSalary.netSalary;
+  const propNet = doc.proposedSalary.netSalary;
+  const netDelta = propNet - prevNet;
+  const percentageChange = prevNet > 0 ? Number(((netDelta / prevNet) * 100).toFixed(1)) : 0;
+
+  return {
+    id: String(doc._id),
+    companyId: doc.companyId,
+    employeeId: doc.employeeId,
+    previousSalary: doc.previousSalary,
+    proposedSalary: doc.proposedSalary,
+    netDelta,
+    percentageChange,
+    reason: doc.reason,
+    effectiveDate: doc.effectiveDate,
+    status: doc.status,
+    appliedToStructure: doc.appliedToStructure,
+    appliedAt: doc.appliedAt,
+    requestedBy: doc.requestedBy,
+    reviewedBy: doc.reviewedBy,
+    reviewedAt: doc.reviewedAt,
+    reviewerComment: doc.reviewerComment,
+    createdAt: doc.createdAt,
+  };
+}
+
+export async function createSalaryRevision(
+  companyId: string,
+  input: CreateSalaryRevisionInput,
+  requestedBy: string,
+): Promise<SalaryRevisionDto> {
+  // 1. പഴയ (current) salary structure ഉണ്ടോ എന്ന് check ചെയ്യുന്നു
+  const current = await SalaryStructure.findOne({ companyId, employeeId: input.employeeId });
+  if (!current) {
+    throw new NotFoundError('Assign an initial salary structure before requesting a revision');
+  }
+
+  // 2. ഇതിനകം PENDING revision ഉണ്ടെങ്കിൽ duplicate തടയുന്നു
+  const pending = await SalaryRevision.findOne({
+    companyId,
+    employeeId: input.employeeId,
+    status: 'PENDING',
+  });
+  if (pending) {
+    throw new ConflictError('A pending salary revision request already exists for this employee');
+  }
+
+  // 3. Previous vs Proposed snapshots backend-ൽ കണക്കുകൂട്ടുന്നു
+  const prevTotals = computeSalaryTotals(current);
+  const propTotals = computeSalaryTotals({
+    basic: input.proposedBasic,
+    hra: input.proposedHra,
+    allowances: input.proposedAllowances,
+    deductions: input.proposedDeductions,
+  });
+
+  // 4. PENDING ആയി save ചെയ്യുന്നു — current SalaryStructure ഇപ്പോൾ മാറ്റുന്നില്ല!
+  const doc = await SalaryRevision.create({
+    companyId,
+    employeeId: input.employeeId,
+    previousSalary: {
+      basic: current.basic,
+      hra: current.hra,
+      allowances: current.allowances,
+      deductions: current.deductions,
+      grossSalary: prevTotals.grossSalary,
+      netSalary: prevTotals.netSalary,
+    },
+    proposedSalary: {
+      basic: input.proposedBasic,
+      hra: input.proposedHra,
+      allowances: input.proposedAllowances,
+      deductions: input.proposedDeductions,
+      grossSalary: propTotals.grossSalary,
+      netSalary: propTotals.netSalary,
+    },
+    reason: input.reason,
+    effectiveDate: input.effectiveDate,
+    status: 'PENDING',
+    appliedToStructure: false,
+    requestedBy,
+  });
+
+  return toRevisionDto(doc);
+}
+
+export async function listSalaryRevisions(
+  companyId: string,
+  filters?: { employeeId?: string; status?: SalaryRevisionStatus },
+): Promise<SalaryRevisionDto[]> {
+  const query: Record<string, unknown> = { companyId };
+  if (filters?.employeeId) query.employeeId = filters.employeeId;
+  if (filters?.status) query.status = filters.status;
+
+  const docs = await SalaryRevision.find(query).sort({ createdAt: -1 });
+  return docs.map(toRevisionDto);
 }

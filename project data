@@ -1,140 +1,125 @@
-1. Project & Architecture Questions
-Q1. Explain your project in 30 seconds.
+PART A: Sidebar-ൽ "Salaries" ക്ലിക്ക് ചെയ്യുമ്പോൾ എന്ത് നടക്കുന്നു? (Page Load)
+Step 1 — Sidebar Link & Route Match
+File: 
+apps/web/src/config/hrNav.tsx
+ ➔ HR_NAV_ITEMS
+നീ Sidebar-ൽ Salaries ക്ലിക്ക് ചെയ്യുമ്പോൾ browser URL /hr/salaries ആകുന്നു.
+File: 
+apps/web/src/App.tsx
+ ➔ App()
+<ProtectedRoute allowedRoles={['HR_MANAGER']}> check ചെയ്യുന്നു: user login ചെയ്തിട്ടുണ്ടോ, role HR_MANAGER ആണോ?
+ശരിയാണെങ്കിൽ <Route path="salaries" element={<SalariesPage />} /> (line 62) match ചെയ്ത് SalariesPage screen-ൽ കാണിക്കുന്നു.
+Step 2 — Page തുറന്ന ഉടനെ 2 Microservices-ൽ നിന്ന് Data എടുക്കുന്നു
+File: 
+apps/web/src/pages/HR/SalariesPage.tsx
+ ➔ useEffect()
+പേജ് തുറക്കുമ്പോൾ തന്നെ Promise.all ഉപയോഗിച്ച് 2 API requests ഒരുമിച്ച് അയയ്ക്കുന്നു:
+GET /employees ➔ Workforce Service (port 4002)-ൽ നിന്ന് കമ്പനിയിലെ employees-നെ എടുക്കുന്നു.
+GET /salary-structures ➔ Payroll Service (port 4003)-ൽ നിന്ന് ആർക്കൊക്കെ salary set ചെയ്തിട്ടുണ്ട് എന്ന് എടുക്കുന്നു.
+Line 78–81 (salaryByEmployeeId):
+ഒരു Map ഉണ്ടാക്കുന്നു (employeeId ➔ salary). അതുകൊണ്ട് table വരയ്ക്കുമ്പോൾ "അർജുന് salary ഉണ്ടോ?" എന്ന് വേഗത്തിൽ നോക്കാൻ പറ്റും:
+ഉണ്ടെങ്കിൽ ➔ Basic, HRA, Allowances, Deductions, Net Salary കാണിക്കും + Update Salary button.
+ഇല്ലെങ്കിൽ ➔ Not Assigned badge + Assign Salary button.
+PART B: "Assign Salary" ക്ലിക്ക് ചെയ്ത് "Save" അടിക്കുമ്പോൾ (Full Request Flow!)
+ഇതാണ് Reviewer ഏറ്റവും കൂടുതൽ ശ്രദ്ധിക്കുന്ന ഭാഗം 👇
 
-Answer: PayPilot is an AI-Powered Payroll Risk and Workforce Intelligence Platform built as a Turborepo monorepo using Node.js, Express, TypeScript, and MongoDB. It solves three common HR/finance problems: managing employees and monthly attendance, automating deterministic payroll calculations, and auditing payroll runs for anomalies (like unapproved salary spikes or duplicate payments) with AI explanations. Right now in Week 1, I've completed the monorepo foundation, code quality automation, and the core backend flow across Identity, Workforce, and Payroll services with 46 passing tests.
+1. Modal തുറക്കൽ & Live Calculation (Frontend)
+File: 
+apps/web/src/pages/HR/SalariesPage.tsx
+Function: openAssignModal(emp) (lines 83–92)
+നീ Arjun-ന്റെ അടുത്തുള്ള Assign / Update Salary ക്ലിക്ക് ചെയ്യുമ്പോൾ, selectedEmp = Arjun ആക്കി modal തുറക്കുന്നു. പഴയ salary ഉണ്ടെങ്കിൽ ആ boxes-ൽ അത് pre-fill ചെയ്യും.
+Live Calculation (lines 95–100):
+നീ Basic (40000), HRA (10000), Allowances (5000), Deductions (3000) ടൈപ്പ് ചെയ്യുമ്പോൾ തന്നെ, backend-ലേക്ക് അയയ്ക്കുന്നതിനു മുമ്പേ browser-ൽ live ആയി കണക്കുകൂട്ടും:
+previewGross = numBasic + numHra + numAllowances (40000 + 10000 + 5000 = 55000)
+previewNet = previewGross - numDeductions (55000 - 3000 = 52000)
+2. "Save Salary Structure" ക്ലിക്ക് ചെയ്യുമ്പോൾ
+File: 
+apps/web/src/pages/HR/SalariesPage.tsx
+Function: handleSaveSalary(e)
+ആദ്യം check ചെയ്യുന്നു: numDeductions > previewGross ആണോ? (ഉദാ: Gross ₹55,000, Deduction ₹60,000 ആയാൽ ഉടനെ stop ചെയ്ത് red error കാണിക്കും!).
+എല്ലാം ശരിയാണെങ്കിൽ apiRequest('/salary-structures', { method: 'POST', body: JSON.stringify({ employeeId, basic, hra, allowances, deductions, effectiveFrom }) }) വിളിക്കുന്നു.
+3. JWT Token കൂടെ വെച്ച് Request അയയ്ക്കൽ
+File: 
+apps/web/src/lib/api.ts
+Function: apiRequest()
+localStorage-ൽ (paypilot_auth) നിന്ന് HR-ന്റെ JWT Token എടുക്കുന്നു.
+Header-ൽ Authorization: Bearer <token> + Content-Type: application/json ചേർക്കുന്നു.
+fetch('/api/salary-structures', ...) അയയ്ക്കുന്നു.
+(Token expire ആയി 401 വന്നാൽ, tryRefreshSession വഴി തനിയെ പുതിയ token വാങ്ങി retry ചെയ്യും!)
+4. Vite Proxy ➔ API Gateway
+File 1: 
+apps/web/vite.config.ts
+/api/... കാണുമ്പോൾ Vite അതിനെ API Gateway (http://127.0.0.1:4000)-ലേക്ക് forward ചെയ്യുന്നു.
+File 2: 
+apps/api-gateway/src/app.ts
+ ➔ 
+apps/api-gateway/src/routes/proxy.routes.ts
+Function: forwardRequest()
+Gateway നോക്കുന്നു: URL /salary-structures എന്നാണ് തുടങ്ങുന്നത്!
+Line 16-ലെ table നോക്കി അത് Payroll Service (http://127.0.0.1:4003/salary-structures)-ലേക്ക് token + JSON body അങ്ങനെ തന്നെ pass ചെയ്യുന്നു. (Payroll Service OFF ആണെങ്കിൽ ഇവിടുന്നാണ് 502 Target service is unavailable വരുന്നത്!)
+5. Payroll Service — Security Gate (Authentication + Role Check)
+File 1: 
+services/payroll-service/src/app.ts
+ ➔ 
+services/payroll-service/src/routes/payroll.routes.ts
+File 2: 
+services/payroll-service/src/middlewares/auth.middleware.ts
+2 Watchmen ഇവിടെ നിൽക്കുന്നുണ്ട്:
+requireAuth (lines 18–42): JWT Token ശരിയാണോ എന്ന് JWT_SECRET വെച്ച് verify ചെയ്യുന്നു. ശരിയാണെങ്കിൽ token-ൽ നിന്ന് { userId, companyId, role } എടുത്ത് req.user-ൽ വെക്കുന്നു.
+requireRole('COMPANY_ADMIN', 'HR_MANAGER') (lines 44–56): വന്ന ആൾ HR Manager അല്ലെങ്കിൽ Company Admin ആണോ എന്ന് check ചെയ്യുന്നു. അല്ലെങ്കിൽ (e.g., Employee ആണെങ്കിൽ) 403 Forbidden കൊടുത്ത് പുറത്താക്കും!
+6. Controller — Zod Validation (Backend Check)
+File: 
+services/payroll-service/src/controllers/payroll.controller.ts
+Function: upsertSalaryStructureHandler()
+Frontend-നെ 100% വിശ്വസിക്കാൻ പാടില്ല! അതുകൊണ്ട് 
+packages/shared/src/schemas.ts
+-ലെ upsertSalaryStructureSchema (Zod) ഉപയോഗിച്ച് req.body വീണ്ടും validate ചെയ്യുന്നു:
+എല്ലാ numbers-ഉം >= 0 ആണോ?
+effectiveFrom YYYY-MM-DD format ആണോ?
+deductions <= basic + hra + allowances ആണോ?
+തെറ്റാണെങ്കിൽ 400 ValidationError തിരിച്ചുവിടും.
+ശരിയാണെങ്കിൽ upsertSalaryStructure(req.user.companyId, parsed.data, req.user.userId) വിളിക്കുന്നു. (ശ്രദ്ധിക്കുക: companyId frontend-ൽ നിന്നല്ല, JWT token-ലെ req.user.companyId-ൽ നിന്നാണ് എടുക്കുന്നത് — Multi-tenant security!)
+7. Service — Calculation + Database Save (Whiteboard + Passbook!)
+File: 
+services/payroll-service/src/services/payroll.service.ts
+Functions: upsertSalaryStructure() (lines 132–177) & computeSalaryTotals() (lines 63–72)
+ഇവിടെ 3 പ്രധാന കാര്യങ്ങൾ നടക്കുന്നു:
 
-Q2. Why did you choose 4 domain services + 1 API Gateway instead of a modular monolith or 10 microservices?
+Current Salary Save / Update (Whiteboard — 
+SalaryStructure.ts
+):
+SalaryStructure.findOneAndUpdate({ companyId, employeeId }, { $set: { basic, hra, allowances, deductions, effectiveFrom } }, { upsert: true, new: true })
+upsert: true എന്നതിന്റെ അർത്ഥം: Arjun-ന് salary ഇല്ലെങ്കിൽ പുതിയത് create ചെയ്യും, ഇതിനകം ഉണ്ടെങ്കിൽ അത് update ചെയ്യും! (ഒരു employee-ക്ക് എപ്പോഴും 1 active salary മാത്രമേ കാണൂ).
+പഴയ Salary History Close ചെയ്യുന്നു (Passbook — 
+SalaryHistory.ts
+):
+SalaryHistory.updateMany({ companyId, employeeId, effectiveTo: { $exists: false } }, { $set: { effectiveTo: effectiveFrom } })
+Arjun-ന് മുമ്പ് salary ഉണ്ടായിരുന്നെങ്കിൽ, ആ പഴയ entry-യിൽ effectiveTo date ഇട്ട് "ആ salary ഇന്നു വരെ ആയിരുന്നു" എന്ന് close ചെയ്യുന്നു.
+Backend Calculation + പുതിയ History Snapshot Save:
+computeSalaryTotals(doc) (lines 63–72):
+grossSalary = basic + hra + allowances
+netSalary = Math.max(0, grossSalary - deductions)
+SalaryHistory.create(...) (lines 161–174): പുതിയ salary-യുടെ പൂർണ്ണ വിവരങ്ങൾ (grossSalary, netSalary, source: 'INITIAL' അല്ലെങ്കിൽ 'DIRECT_UPDATE', changedBy: actorUserId) passbook-ൽ permanently save ചെയ്യുന്നു!
+അവസാനം toSalaryDto(doc) വഴി clean JSON object controller-ലേക്ക് തിരിച്ചു കൊടുക്കുന്നു.
+8. Response തിരിച്ച് Browser-ലേക്ക്!
+payroll.controller.ts ➔ res.status(200).json({ salaryStructure })
+Payroll Service ➔ API Gateway ➔ Vite ➔ SalariesPage.tsx (lines 128–137):
+setSalaries(...) വഴി React state-ൽ പുതിയ salary update ചെയ്യുന്നു (page reload ചെയ്യാതെ തന്നെ!).
+മുകളിലെ 3 KPI cards (assignedCount, pendingCount, totalMonthlyNet — lines 145–147) തനിയെ recalculate ആകുന്നു.
+Modal close ആയി, പച്ച നിറത്തിൽ "Salary structure saved for Arjun (Net: ₹52,000/mo)." എന്ന് കാണിക്കുന്നു! ✅
+PART C: Reviewer ചോദിക്കാൻ സാധ്യതയുള്ള 4 Tricky Questions (Quick Answers!)
+Q: Frontend-ലും (SalariesPage.tsx) Backend-ലും (computeSalaryTotals) Gross/Net രണ്ടുതവണ എന്തിനാ calculate ചെയ്യുന്നത്?
 
-Answer: We analyzed three options in docs/adr/001-microservices-monorepo.md:
+A: Frontend calculation user-ന് ടൈപ്പ് ചെയ്യുമ്പോൾ തന്നെ instant live preview കാണിക്കാനാണ് (UX). പക്ഷേ frontend ആരും inspect ചെയ്ത് മാറ്റാൻ പറ്റുന്നതുകൊണ്ട്, database-ൽ save ചെയ്യുമ്പോഴും API return ചെയ്യുമ്പോഴും Backend-ൽ (payroll.service.ts) വീണ്ടും calculate ചെയ്യുന്നു (Source of Truth / Security).
+Q: Multi-Company Isolation (ഒരു കമ്പനി മറ്റേ കമ്പനിയുടെ salary കാണാതിരിക്കാൻ) എവിടെയാണ് handle ചെയ്തിരിക്കുന്നത്?
 
-10 services (one per module): Too much overhead for one developer; several services would be tiny wrappers.
-Modular monolith: Simpler initially, but harder to isolate AI/LLM workloads and show independent service boundaries.
-4 domain services + API Gateway (chosen): Clean domain ownership — identity-service (auth & tenants), workforce-service (employees & attendance), payroll-service (salary & calculation), and ai-intelligence-service (audit & copilot) — behind api-gateway (:4000).
-Q3. What is the difference between npm workspaces and Turborepo in your repo?
+A: companyId ഒരിക്കലും req.body-ൽ നിന്ന് വിശ്വസിക്കുന്നില്ല. requireAuth middleware JWT token decode ചെയ്ത് req.user.companyId എടുക്കുന്നു; SalaryStructure & SalaryHistory-ലെ എല്ലാ MongoDB queries-ലും { companyId, ... } നിർബന്ധമായി filter ചെയ്യുന്നു.
+Q: SalaryStructure ഉള്ളപ്പോൾ പിന്നെന്തിനാണ് SalaryHistory?
 
-Answer:
+A: SalaryStructure ഒരു employee-യുടെ current active salary മാത്രമേ സൂക്ഷിക്കൂ ({ companyId, employeeId } unique index). Update ചെയ്യുമ്പോൾ പഴയ value overwrite ആകും. പഴയ salary details നഷ്ടപ്പെടാതിരിക്കാനും audit trail (who/when/source) സൂക്ഷിക്കാനുമാണ് append-only ആയ SalaryHistory model ഉണ്ടാക്കിയത്.
+Q: SalaryStructure-ൽ findOneAndUpdate(..., { upsert: true }) എന്തിനാണ് ഉപയോഗിച്ചത്?
 
-npm workspaces (apps/*, services/*, packages/*) manage dependencies and link local packages like @paypilot/shared using one root node_modules and package-lock.json.
-Turborepo (turbo.json) runs tasks (build, lint, check-types, dev) across those workspaces in the right order (e.g., building @paypilot/shared first via ^build) and caches results so unchanged packages aren't re-run.
-Q4. Why is app.ts separated from server.ts in every service?
-
-Answer: app.ts configures and exports the Express app (middleware, routes, error handler) without calling app.listen(). server.ts connects to MongoDB and starts the HTTP server on its port (4000–4004). Keeping them separate lets Supertest import app directly in Jest tests without opening a port or hitting port conflicts.
-
-Q5. How do you enforce multi-tenancy (company data isolation)?
-
-Answer: Every company gets a unique companyId at registration (POST /auth/register). That companyId and the user's role are signed inside the JWT. In workforce-service and payroll-service, requireAuth decodes the JWT into req.user, and controllers always read req.user.companyId — never from req.body. Every MongoDB query filters by companyId, and our tests prove Company B receives 0 records when querying Company A's data.
-
-2. Testing, Supertest & TDD Questions
-Q6. Walk me through how you implemented calculatePayroll using TDD.
-
-Answer: I followed the Red → Green → Refactor cycle with separate git commits as proof:
-
-Red (5d3de51): Created a stub function throwing 'Not implemented' and wrote 12 unit tests in services/payroll-service/tests/payrollCalculator.test.ts covering full-month pay, proration (presentDays / workingDays), 1.5× overtime, 2-decimal rounding, and failure cases (negative salary, workingDays <= 0, presentDays > workingDays, NaN/missing fields, deductions > grossSalary). Verified all 12 failed.
-Green (0f9344b): Implemented the logic so all 14 tests in payroll-service passed.
-Refactor (c0aaafe): Extracted roundCurrency, assertNonNegativeFinite, validatePayrollInput, and computeOvertimePay with named constants (STANDARD_HOURS_PER_DAY, DEFAULT_OVERTIME_MULTIPLIER) while keeping the public signature and all tests green.
-Q7. Why didn't you clamp netSalary to 0 when deductions > grossSalary?
-
-Answer: Because silently returning 0 hides bad payroll data. In a financial system, deductions exceeding gross salary is an invalid state that Finance must investigate, so calculatePayroll throws a ValidationError (400 Bad Request).
-
-Q8. What is the difference between your unit tests, API tests, and integration test?
-
-Answer:
-
-Unit tests (payrollCalculator.test.ts, auth.helpers.test.ts) test pure functions in isolation (rounding, password hashing, JWT sign/verify, RBAC middleware) with no DB.
-API tests (auth.api.test.ts, workforce.api.test.ts, payroll.api.test.ts) use Supertest + mongodb-memory-server to test one service's HTTP routes and status codes (200, 201, 400, 401, 403, 404, 409).
-Integration test (tests/integration/payrollFlow.test.ts) connects all 3 Express apps (identity, workforce, payroll) to one in-memory MongoDB and runs the full user journey with a real JWT issued by /auth/login: Register → Login → Create Employee → Record Attendance → Fetch Attendance → Set Salary → Generate Payroll (netSalary: 50500) → Verify stored payroll.
-Q9. Why did you use mongodb-memory-server instead of your local MongoDB for tests?
-
-Answer: Tests must be fast, isolated, and reproducible on any machine or CI runner (like GitHub Actions) without pre-seeding or polluting a real database. mongodb-memory-server spins up a clean temporary MongoDB instance per test suite and tears it down afterward.
-
-Q10. What real testing bug did you hit with Mongoose 9 and Jest, and how did you fix it?
-
-Answer: Mongoose 9's MongoDB v7 driver uses dynamic import() internally for runtime metadata, which Jest's VM sandbox blocked (Missing required sub-document 'driver', caused by ERR_VM_DYNAMIC_IMPORT_CALLBACK_MISSING_FLAG). I fixed it by running Jest with node --experimental-vm-modules and setting MONGOMS_DOWNLOAD_DIR in jest.config.cjs so all workspaces reuse one cached MongoDB binary.
-
-3. Code Quality, Tooling & Automation Questions
-Q11. How do you ensure code quality across all 5 services automatically?
-
-Answer:
-
-Shared ESLint (packages/eslint-config/base.js): Uses ESLint v10 + typescript-eslint, Node/Jest globals, and @typescript-eslint/no-unused-vars (ignoring _-prefixed args).
-Prettier (.prettierrc + .prettierignore): Enforces one consistent code style.
-Husky + lint-staged (.husky/pre-commit): Automatically formats staged files and runs npx turbo lint check-types before every commit — blocking bad code from entering git.
-Commitlint (.husky/commit-msg): Enforces Conventional Commits (feat:, test:, refactor:, chore:, docs:).
-GitHub Actions (.github/workflows/ci.yml): Runs lint, check-types, build, service test, and npm run test:integration on pushes and PRs.
-Q12. How did you automate repetitive tasks?
-
-Answer: I created scripts/new-service.mjs. Running node scripts/new-service.mjs <service-name> <port> generates a complete new microservice folder under services/ with package.json, tsconfig.json, eslint.config.mjs, jest.config.cjs, .env.example, src/app.ts, src/server.ts, /health route/controller, and Supertest health tests.
-
-4. AI Usage, Prompt Optimization & Critical Thinking Questions
-Q13. Give an example where you did NOT blindly trust AI output.
-
-Answer: I caught several issues by verifying outputs instead of trusting them:
-
-Duplicate folders: AI's initial example command placed 4 services under apps/ instead of services/, and root workspaces didn't list services/*. I caught and deleted the duplicates and fixed package.json.
-ESLint onlyWarn & Babel parser: The starter base.js used eslint-plugin-only-warn (which would stop Husky from blocking errors) and @babel/eslint-parser (which gave 40 false errors on TypeScript interface/type). I replaced it with typescript-eslint and aligned typescript to ~6.0.3 after catching a ts-api-utils crash with typescript@7.0.2.
-Middleware scoping bug: Mounting router.use(requireAuth) at / in workforce-service caused unknown routes to return 401 instead of 404. Running health.test.ts caught it immediately, and I scoped auth to /employees and /attendance.
-Over-engineering rejected: Rejected splitting into 10 microservices and Kafka in favor of 4 domain services + BullMQ/Redis.
-Q14. Show how you optimized a prompt.
-
-Answer:
-
-v1 (weak): "Write tests for payroll" → produced generic happy-path tests and missed edge cases.
-v2 (optimized): Added Role (Senior QA for Indian payroll), Context (calculatePayroll signature & 1.5× overtime rule), Task (15 edge cases as a table: Case | Input | Expected | Why), and Constraints (INR 2-decimal rounding, never negative net salary, reject presentDays > workingDays and deductions > grossSalary). I then manually validated each suggested case — accepting proration/rounding cases and rejecting silent clamping to 0.
-Q15. Explain the Request Flow when HR adds an employee (POST /employees).
-
-Answer:
-
-Request enters workforce-service/src/app.ts (cors() → express.json() → workforceRouter).
-workforce.routes.ts triggers requireAuth (auth.middleware.ts), which verifies the Bearer JWT and attaches req.user = { userId, companyId, role }.
-requireRole('COMPANY_ADMIN', 'HR_MANAGER') checks permissions (403 if EMPLOYEE).
-createEmployeeHandler (workforce.controller.ts) validates req.body with createEmployeeSchema from @paypilot/shared (400 if invalid).
-createEmployee (workforce.service.ts) checks for duplicate email within companyId (409 if found), saves to MongoDB via Employee model, and returns 201. Any thrown AppError goes to errorHandler (error.middleware.ts).
-Q16. What is NOT built yet, and what is your plan next?
-
-Answer: Week 1 focused on the monorepo, quality tooling, tests, and the core backend loop (Identity → Workforce → Payroll). Next, I will wire apps/api-gateway (:4000) to proxy routes to the services and build the React UI pages in apps/web in vertical slices (starting with Register/Login, Employees/Attendance, and Payroll), followed by Admin User Invites, ai-intelligence-service (anomaly detection & explanations), Leave Management, and Payslips.
-
-5. Quick Live Demo Checklist for the 17th
-Show structure & docs: apps/, services/, packages/shared, docs/ARCHITECTURE.md, docs/adr/001-microservices-monorepo.md, docs/AI_USAGE.md.
-Show TDD git history:
-powershell
-git log --oneline -10
-Point out 5d3de51 (Red) → 0f9344b (Green) → c0aaafe (Refactor).
-Run all tests live:
-powershell
-npm test
-npm run test:integration -- --verbose
-Show code quality automation:
-powershell
-npm run lint
-npm run check-types
-(Optional: show commitlint rejecting a bad commit message with "bad msg" | npx commitlint without making a dirty commit!)
-Show automation script: Run node scripts/new-service.mjs demo-service 4005 (a
-
-
-
-
-
-
-
-
-Yes, you are completely right.
-
-We did not build the frontend yet — we built the backend side (identity-service, workforce-service, payroll-service, plus /health skeletons for api-gateway and ai-intelligence-service) and tested them with Jest + Supertest, while apps/web is still just the Vite starter page.
-
-And honestly, your sir's approach is better (that's the exact Vertical Slicing method we talked about earlier, and it's why building backend-only felt unsatisfying).
-
-Good news: today is the 14th, and your review is on the 17th
-You haven't wasted anything — your backend APIs and all 46 tests already work. In fact, adding the frontend on top of what's ready is very fast:
-
-Wire apps/api-gateway (:4000) to forward requests to 4001, 4002, and 4003.
-Build the React screens in apps/web one feature at a time (and see each one work live in Chrome with your local MongoDB!):
-Feature 1: Register & Login page
-Feature 2: Employees & Attendance page
-Feature 3: Salary & Generate Payroll page
-Then on the 17th, you will satisfy both:
-
-Your sir's rule (real working feature + real frontend UI + tests)
-Your Week 1 checklist (monorepo, TDD commits, Jest/Supertest, integration test, Husky/ESLint, AI usage log)
-Want to do that right now — starting cleanly with api-gateway + Feature 1 (Register & Login UI in apps/web) so you can click it in the browser today?
+A: ആദ്യമായി salary assign ചെയ്യാനും, പിന്നീട് update ചെയ്യാനും ഒരൊറ്റ atomic DB operation മതി — ഒരേ employee-ക്ക് duplicate salary records ഉണ്ടാകാതെ unique index { companyId, employeeId } protect ചെയ്യുന്നു.
+ഇതിൽ ഏതെങ്കിലും ഒരു step ഒന്നുകൂടി detail ആയി അറിയണോ? അല്ലെങ്കിൽ ഇത് clear ആണെങ്കിൽ നമുക്ക് Step 1 commit ചെയ്തിട്ട് Step 2 (Salary Revision Requests) തുടങ്ങാം!
 
 
