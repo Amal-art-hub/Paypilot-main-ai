@@ -24,6 +24,7 @@ import SalaryApprovalsPage from './pages/Finance/SalaryApprovalsPage';
 import { EMPLOYEE_NAV_ITEMS } from './config/employeeNav';
 import EmployeeDashboardPage from './pages/Employee/EmployeeDashboardPage';
 import EmployeeAttendancePage from './pages/Employee/EmployeeAttendancePage';
+import EmployeeLeavesPage from './pages/Employee/EmployeeLeavesPage';
 
 export default function App() {
   return (
@@ -103,14 +104,7 @@ export default function App() {
         >
           <Route index element={<EmployeeDashboardPage />} />
           <Route path="attendance" element={<EmployeeAttendancePage />} />
-          <Route
-            path="leaves"
-            element={
-              <div className="rounded-2xl bg-white border border-gray-100 p-8 text-sm text-gray-500">
-                Leave Balance & Applications — coming in Step 4!
-              </div>
-            }
-          />
+          <Route path="leaves" element={<EmployeeLeavesPage />} />
           <Route path="*" element={<Navigate to="/employee" replace />} />
         </Route>
       </Routes>

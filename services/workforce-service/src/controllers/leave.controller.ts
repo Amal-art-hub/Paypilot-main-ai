@@ -1,14 +1,21 @@
 import type { NextFunction, Response } from 'express';
 import {
+  createLeaveRequestSchema,
   createLeaveTypeSchema,
+  LEAVE_REQUEST_STATUSES,
   UnauthorizedError,
   updateLeaveTypeSchema,
   ValidationError,
+  type LeaveRequestStatus,
 } from '@paypilot/shared';
 import type { AuthenticatedRequest } from '../middlewares/auth.middleware';
 import {
+  applyForLeave,
+  cancelLeaveRequest,
   createLeaveType,
   deleteLeaveType,
+  getMyLeaveBalances,
+  listLeaveRequests,
   listLeaveTypes,
   seedDefaultLeaveTypes,
   updateLeaveType,
@@ -94,6 +101,86 @@ export async function deleteLeaveTypeHandler(
     const id = String(req.params.id ?? '');
     await deleteLeaveType(req.user.companyId, id);
     res.status(200).json({ message: 'Leave category deleted successfully' });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getLeaveBalancesHandler(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    if (!req.user) throw new UnauthorizedError();
+
+    const yearParam = typeof req.query.year === 'string' ? Number(req.query.year) : undefined;
+    const year = yearParam && Number.isInteger(yearParam) ? yearParam : undefined;
+
+    const balances = await getMyLeaveBalances(req.user.companyId, req.user.userId, year);
+    res.status(200).json({ balances });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function applyForLeaveHandler(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    if (!req.user) throw new UnauthorizedError();
+
+    const parsed = createLeaveRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw new ValidationError('Invalid leave application', parsed.error.flatten());
+    }
+
+    const leaveRequest = await applyForLeave(req.user.companyId, req.user.userId, parsed.data);
+    res.status(201).json({ leaveRequest });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function listLeaveRequestsHandler(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    if (!req.user) throw new UnauthorizedError();
+
+    const rawStatus = typeof req.query.status === 'string' ? req.query.status : undefined;
+    const status =
+      rawStatus && (LEAVE_REQUEST_STATUSES as readonly string[]).includes(rawStatus)
+        ? (rawStatus as LeaveRequestStatus)
+        : undefined;
+    const employeeId = typeof req.query.employeeId === 'string' ? req.query.employeeId : undefined;
+
+    const leaveRequests = await listLeaveRequests(
+      req.user.companyId,
+      { userId: req.user.userId, role: req.user.role },
+      { status, employeeId },
+    );
+    res.status(200).json({ leaveRequests });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function cancelLeaveRequestHandler(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    if (!req.user) throw new UnauthorizedError();
+
+    const id = String(req.params.id ?? '');
+    const leaveRequest = await cancelLeaveRequest(req.user.companyId, req.user.userId, id);
+    res.status(200).json({ leaveRequest });
   } catch (err) {
     next(err);
   }

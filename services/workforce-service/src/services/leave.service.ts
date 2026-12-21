@@ -1,11 +1,17 @@
-import mongoose from 'mongoose';
+import mongoose, { type Types } from 'mongoose';
 import {
   ConflictError,
+  ForbiddenError,
   NotFoundError,
   ValidationError,
+  type CreateLeaveRequestInput,
   type CreateLeaveTypeInput,
+  type LeaveRequestStatus,
+  type Role,
   type UpdateLeaveTypeInput,
 } from '@paypilot/shared';
+import { Employee } from '../models/Employee';
+import { LeaveRequest, type LeaveRequestDocument } from '../models/LeaveRequest';
 import { LeaveType, type LeaveTypeDocument } from '../models/LeaveType';
 
 export interface LeaveTypeDto {
@@ -163,4 +169,273 @@ export async function deleteLeaveType(companyId: string, id: string): Promise<vo
   if (!deleted) {
     throw new NotFoundError('Leave category not found');
   }
+}
+
+export interface LeaveBalanceDto {
+  leaveTypeId: string;
+  name: string;
+  code: string;
+  isPaid: boolean;
+  annualQuota: number;
+  usedDays: number;
+  pendingDays: number;
+  remainingDays: number | null;
+}
+
+export interface LeaveRequestDto {
+  id: string;
+  companyId: string;
+  employeeId: string;
+  employeeName?: string;
+  employeeCode?: string;
+  leaveTypeId: string;
+  leaveTypeName: string;
+  leaveTypeCode: string;
+  isPaid: boolean;
+  startDate: string;
+  endDate: string;
+  totalDays: number;
+  reason: string;
+  status: LeaveRequestStatus;
+  reviewedBy?: string;
+  reviewedAt?: Date;
+  reviewerComment?: string;
+  createdAt: Date;
+}
+
+export function calculateInclusiveDays(startDate: string, endDate: string): number {
+  const [sy, sm, sd] = startDate.split('-').map(Number);
+  const [ey, em, ed] = endDate.split('-').map(Number);
+  const diffMs = Date.UTC(ey, em - 1, ed) - Date.UTC(sy, sm - 1, sd);
+  if (diffMs < 0) {
+    throw new ValidationError('End date cannot be before start date');
+  }
+  return Math.round(diffMs / 86_400_000) + 1;
+}
+
+function toLeaveRequestDto(
+  doc: LeaveRequestDocument,
+  empMeta?: { name: string; employeeCode: string },
+): LeaveRequestDto {
+  return {
+    id: String(doc._id),
+    companyId: doc.companyId,
+    employeeId: String(doc.employeeId),
+    employeeName: empMeta?.name,
+    employeeCode: empMeta?.employeeCode,
+    leaveTypeId: String(doc.leaveTypeId),
+    leaveTypeName: doc.leaveTypeName,
+    leaveTypeCode: doc.leaveTypeCode,
+    isPaid: doc.isPaid,
+    startDate: doc.startDate,
+    endDate: doc.endDate,
+    totalDays: doc.totalDays,
+    reason: doc.reason,
+    status: doc.status,
+    reviewedBy: doc.reviewedBy,
+    reviewedAt: doc.reviewedAt,
+    reviewerComment: doc.reviewerComment,
+    createdAt: doc.createdAt,
+  };
+}
+
+async function resolveActiveEmployeeForLeave(companyId: string, userId: string) {
+  const employee = await Employee.findOne({ companyId, userId });
+  if (!employee) {
+    throw new NotFoundError('No employee profile is linked to this login account.');
+  }
+  if (employee.status === 'INACTIVE') {
+    throw new ForbiddenError('Inactive employees cannot apply for leave.');
+  }
+  return employee;
+}
+
+export async function getEmployeeLeaveBalances(
+  companyId: string,
+  employeeId: Types.ObjectId,
+  year?: number,
+): Promise<LeaveBalanceDto[]> {
+  const targetYear = year ?? new Date().getFullYear();
+
+  const [leaveTypes, requests] = await Promise.all([
+    LeaveType.find({ companyId }).sort({ isPaid: -1, name: 1 }),
+    LeaveRequest.find({
+      companyId,
+      employeeId,
+      status: { $in: ['PENDING', 'APPROVED'] },
+      startDate: { $regex: `^${targetYear}-` },
+    }),
+  ]);
+
+  const usedMap = new Map<string, number>();
+  const pendingMap = new Map<string, number>();
+
+  for (const req of requests) {
+    const typeKey = String(req.leaveTypeId);
+    if (req.status === 'APPROVED') {
+      usedMap.set(typeKey, (usedMap.get(typeKey) ?? 0) + req.totalDays);
+    } else if (req.status === 'PENDING') {
+      pendingMap.set(typeKey, (pendingMap.get(typeKey) ?? 0) + req.totalDays);
+    }
+  }
+
+  return leaveTypes.map((lt) => {
+    const id = String(lt._id);
+    const usedDays = usedMap.get(id) ?? 0;
+    const pendingDays = pendingMap.get(id) ?? 0;
+    return {
+      leaveTypeId: id,
+      name: lt.name,
+      code: lt.code,
+      isPaid: lt.isPaid,
+      annualQuota: lt.annualQuota,
+      usedDays,
+      pendingDays,
+      remainingDays: lt.isPaid ? Math.max(0, lt.annualQuota - usedDays - pendingDays) : null,
+    };
+  });
+}
+
+export async function getMyLeaveBalances(
+  companyId: string,
+  userId: string,
+  year?: number,
+): Promise<LeaveBalanceDto[]> {
+  const employee = await Employee.findOne({ companyId, userId });
+  if (!employee) {
+    throw new NotFoundError('No employee profile is linked to this login account.');
+  }
+  return getEmployeeLeaveBalances(companyId, employee._id, year);
+}
+
+export async function applyForLeave(
+  companyId: string,
+  userId: string,
+  input: CreateLeaveRequestInput,
+): Promise<LeaveRequestDto> {
+  const employee = await resolveActiveEmployeeForLeave(companyId, userId);
+
+  if (!mongoose.isValidObjectId(input.leaveTypeId)) {
+    throw new ValidationError('Invalid leave category ID');
+  }
+
+  const leaveType = await LeaveType.findOne({ _id: input.leaveTypeId, companyId });
+  if (!leaveType) {
+    throw new NotFoundError('Leave category not found');
+  }
+
+  const totalDays = calculateInclusiveDays(input.startDate, input.endDate);
+
+  // Overlapping date range check against existing PENDING or APPROVED requests
+  const overlap = await LeaveRequest.findOne({
+    companyId,
+    employeeId: employee._id,
+    status: { $in: ['PENDING', 'APPROVED'] },
+    startDate: { $lte: input.endDate },
+    endDate: { $gte: input.startDate },
+  });
+  if (overlap) {
+    throw new ConflictError(
+      `You already have a ${overlap.status.toLowerCase()} leave covering ${overlap.startDate} to ${overlap.endDate}.`,
+    );
+  }
+
+  // Paid leave balance check
+  if (leaveType.isPaid) {
+    const reqYear = Number(input.startDate.slice(0, 4));
+    const balances = await getEmployeeLeaveBalances(companyId, employee._id, reqYear);
+    const currentBal = balances.find((b) => b.leaveTypeId === String(leaveType._id));
+    const remaining = currentBal?.remainingDays ?? leaveType.annualQuota;
+
+    if (totalDays > remaining) {
+      throw new ValidationError(
+        `Insufficient ${leaveType.name} balance. Available: ${remaining} day(s), requested: ${totalDays} day(s).`,
+      );
+    }
+  }
+
+  const doc = await LeaveRequest.create({
+    companyId,
+    employeeId: employee._id,
+    leaveTypeId: leaveType._id,
+    leaveTypeName: leaveType.name,
+    leaveTypeCode: leaveType.code,
+    isPaid: leaveType.isPaid,
+    startDate: input.startDate,
+    endDate: input.endDate,
+    totalDays,
+    reason: input.reason,
+    status: 'PENDING',
+  });
+
+  return toLeaveRequestDto(doc, { name: employee.name, employeeCode: employee.employeeCode });
+}
+
+export async function listLeaveRequests(
+  companyId: string,
+  requester: { userId: string; role: Role },
+  filters?: { status?: LeaveRequestStatus; employeeId?: string },
+): Promise<LeaveRequestDto[]> {
+  const query: Record<string, unknown> = { companyId };
+
+  if (requester.role === 'EMPLOYEE') {
+    const employee = await Employee.findOne({ companyId, userId: requester.userId });
+    if (!employee) {
+      throw new NotFoundError('No employee profile is linked to this login account.');
+    }
+    query.employeeId = employee._id;
+  } else if (filters?.employeeId) {
+    if (!mongoose.isValidObjectId(filters.employeeId)) {
+      throw new ValidationError('Invalid employeeId filter');
+    }
+    query.employeeId = new mongoose.Types.ObjectId(filters.employeeId);
+  }
+
+  if (filters?.status) {
+    query.status = filters.status;
+  }
+
+  const [docs, employees] = await Promise.all([
+    LeaveRequest.find(query).sort({ createdAt: -1 }),
+    Employee.find({ companyId }).select('name employeeCode'),
+  ]);
+
+  const empMap = new Map(
+    employees.map((e) => [String(e._id), { name: e.name, employeeCode: e.employeeCode }]),
+  );
+
+  return docs.map((doc) => toLeaveRequestDto(doc, empMap.get(String(doc.employeeId))));
+}
+
+export async function cancelLeaveRequest(
+  companyId: string,
+  userId: string,
+  leaveRequestId: string,
+): Promise<LeaveRequestDto> {
+  if (!mongoose.isValidObjectId(leaveRequestId)) {
+    throw new ValidationError('Invalid leave request ID');
+  }
+
+  const employee = await Employee.findOne({ companyId, userId });
+  if (!employee) {
+    throw new NotFoundError('No employee profile is linked to this login account.');
+  }
+
+  const doc = await LeaveRequest.findOne({ _id: leaveRequestId, companyId });
+  if (!doc) {
+    throw new NotFoundError('Leave request not found');
+  }
+
+  if (String(doc.employeeId) !== String(employee._id)) {
+    throw new ForbiddenError('You can only cancel your own leave requests');
+  }
+
+  if (doc.status !== 'PENDING') {
+    throw new ConflictError('Only pending leave requests can be cancelled');
+  }
+
+  doc.status = 'CANCELLED';
+  await doc.save();
+
+  return toLeaveRequestDto(doc, { name: employee.name, employeeCode: employee.employeeCode });
 }

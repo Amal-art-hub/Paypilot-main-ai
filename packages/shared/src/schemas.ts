@@ -271,3 +271,25 @@ export const updateLeaveTypeSchema = z
     message: 'At least one field is required to update',
   });
 export type UpdateLeaveTypeInput = z.infer<typeof updateLeaveTypeSchema>;
+
+export const LEAVE_REQUEST_STATUSES = ['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'] as const;
+export type LeaveRequestStatus = (typeof LEAVE_REQUEST_STATUSES)[number];
+
+export const createLeaveRequestSchema = z
+  .object({
+    leaveTypeId: z.string().trim().min(1, 'Leave category is required'),
+    startDate: z
+      .string()
+      .trim()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, 'Start date must be in YYYY-MM-DD format'),
+    endDate: z
+      .string()
+      .trim()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, 'End date must be in YYYY-MM-DD format'),
+    reason: z.string().trim().min(3, 'Reason must be at least 3 characters').max(500),
+  })
+  .refine((data) => data.endDate >= data.startDate, {
+    message: 'End date cannot be before start date',
+    path: ['endDate'],
+  });
+export type CreateLeaveRequestInput = z.infer<typeof createLeaveRequestSchema>;
