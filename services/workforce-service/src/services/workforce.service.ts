@@ -327,6 +327,20 @@ export async function getEmployeeById(
   };
 }
 
+export async function getMyEmployeeProfile(
+  companyId: string,
+  userId: string,
+): Promise<EmployeeProfileDto> {
+  const employee = await Employee.findOne({ companyId, userId });
+  if (!employee) {
+    throw new NotFoundError(
+      'No employee profile is linked to this login account. Please contact HR.',
+    );
+  }
+
+  return getEmployeeById(companyId, String(employee._id));
+}
+
 export async function updateEmployee(
   companyId: string,
   employeeId: string,

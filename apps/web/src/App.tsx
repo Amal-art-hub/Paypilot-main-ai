@@ -8,7 +8,7 @@ import ForgotPasswordPage from './pages/ForgotPasswordPage';
 import HrDashboardPage from './pages/HR/HrDashboardPage';
 import LoginPage from './pages/LoginPage';
 import RegisterPage from './pages/RegisterPage';
-import RoleWorkspacePage from './pages/RoleWorkspacePage';
+
 import DepartmentsPage from './pages/HR/DepartmentsPage';
 import DesignationsPage from './pages/HR/DesignationsPage';
 import AddEmployeePage from './pages/HR/AddEmployeePage';
@@ -19,6 +19,10 @@ import SalariesPage from './pages/HR/SalariesPage';
 import { FINANCE_NAV_ITEMS } from './config/financeNav';
 import FinanceDashboardPage from './pages/Finance/FinanceDashboardPage';
 import SalaryApprovalsPage from './pages/Finance/SalaryApprovalsPage';
+
+import { EMPLOYEE_NAV_ITEMS } from './config/employeeNav';
+import EmployeeDashboardPage from './pages/Employee/EmployeeDashboardPage';
+import EmployeeAttendancePage from './pages/Employee/EmployeeAttendancePage';
 
 export default function App() {
   return (
@@ -82,26 +86,31 @@ export default function App() {
           <Route path="*" element={<Navigate to="/finance" replace />} />
         </Route>
 
+        {/* Employee Portal — Nested Routes inside Reusable DashboardLayout */}
         <Route
           path="/employee"
           element={
             <ProtectedRoute allowedRoles={['EMPLOYEE']}>
-              <RoleWorkspacePage
-                portalLabel="Employee Portal"
-                title="Employee Self-Service"
-                subtitle="View your personal profile, attendance history, leave balances, and payslips."
-                responsibilities={[
-                  'View personal employment profile and salary summary',
-                  'Track daily and monthly attendance records',
-                  'Submit leave applications and view balances',
-                  'Download approved monthly payslips',
-                ]}
+              <DashboardLayout
+                portalName="Employee Portal"
+                roleLabel="Employee"
+                navItems={EMPLOYEE_NAV_ITEMS}
               />
             </ProtectedRoute>
           }
-        />
-
-        <Route path="*" element={<Navigate to="/login" replace />} />
+        >
+          <Route index element={<EmployeeDashboardPage />} />
+          <Route path="attendance" element={<EmployeeAttendancePage />} />
+          <Route
+            path="leaves"
+            element={
+              <div className="rounded-2xl bg-white border border-gray-100 p-8 text-sm text-gray-500">
+                Leave Balance & Applications — coming in Step 4!
+              </div>
+            }
+          />
+          <Route path="*" element={<Navigate to="/employee" replace />} />
+        </Route>
       </Routes>
     </BrowserRouter>
   );

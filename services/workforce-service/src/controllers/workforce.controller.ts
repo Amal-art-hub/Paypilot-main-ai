@@ -14,6 +14,7 @@ import {
   listAttendance,
   listEmployees,
   reactivateEmployee,
+  getMyEmployeeProfile,
   recordAttendance,
   updateEmployee,
 } from '../services/workforce.service';
@@ -68,6 +69,21 @@ export async function getEmployeeByIdHandler(
 
     const employeeId = String(req.params.id ?? '');
     const result = await getEmployeeById(req.user.companyId, employeeId);
+    res.status(200).json(result);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getMyEmployeeProfileHandler(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    if (!req.user) throw new UnauthorizedError();
+
+    const result = await getMyEmployeeProfile(req.user.companyId, req.user.userId);
     res.status(200).json(result);
   } catch (err) {
     next(err);

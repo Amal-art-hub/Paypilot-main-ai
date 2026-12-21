@@ -1,8 +1,14 @@
 import { Router } from 'express';
 import {
+  checkInHandler,
+  checkOutHandler,
+  listDailyAttendanceHandler,
+} from '../controllers/dailyAttendance.controller';
+import {
   createEmployeeHandler,
   deactivateEmployeeHandler,
   getEmployeeByIdHandler,
+  getMyEmployeeProfileHandler,
   listAttendanceHandler,
   listEmployeesHandler,
   reactivateEmployeeHandler,
@@ -23,6 +29,13 @@ router.get(
   listEmployeesHandler,
 );
 
+// MUST come before /employees/:id so Express does not treat "me" as an :id parameter!
+router.get(
+  '/employees/me',
+  requireRole('COMPANY_ADMIN', 'HR_MANAGER', 'FINANCE_MANAGER', 'EMPLOYEE'),
+  getMyEmployeeProfileHandler,
+);
+
 router.get(
   '/employees/:id',
   requireRole('COMPANY_ADMIN', 'HR_MANAGER', 'FINANCE_MANAGER'),
@@ -34,6 +47,22 @@ router.get(
   '/attendance',
   requireRole('COMPANY_ADMIN', 'HR_MANAGER', 'FINANCE_MANAGER'),
   listAttendanceHandler,
+);
+
+router.post(
+  '/attendance/check-in',
+  requireRole('COMPANY_ADMIN', 'HR_MANAGER', 'FINANCE_MANAGER', 'EMPLOYEE'),
+  checkInHandler,
+);
+router.post(
+  '/attendance/check-out',
+  requireRole('COMPANY_ADMIN', 'HR_MANAGER', 'FINANCE_MANAGER', 'EMPLOYEE'),
+  checkOutHandler,
+);
+router.get(
+  '/attendance/daily',
+  requireRole('COMPANY_ADMIN', 'HR_MANAGER', 'FINANCE_MANAGER', 'EMPLOYEE'),
+  listDailyAttendanceHandler,
 );
 
 router.patch('/employees/:id', requireRole('COMPANY_ADMIN', 'HR_MANAGER'), updateEmployeeHandler);
