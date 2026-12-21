@@ -249,3 +249,25 @@ export const rejectSalaryRevisionSchema = z.object({
   comment: z.string().trim().min(3, 'Rejection reason must be at least 3 characters').max(500),
 });
 export type RejectSalaryRevisionInput = z.infer<typeof rejectSalaryRevisionSchema>;
+
+export const createLeaveTypeSchema = z.object({
+  name: z.string().trim().min(2, 'Leave category name must be at least 2 characters').max(80),
+  code: z.string().trim().min(2, 'Code must be at least 2 characters').max(15),
+  annualQuota: z.number().int().min(0).max(365),
+  isPaid: z.boolean().default(true),
+  description: z.string().trim().max(300).optional().or(z.literal('')),
+});
+export type CreateLeaveTypeInput = z.infer<typeof createLeaveTypeSchema>;
+
+export const updateLeaveTypeSchema = z
+  .object({
+    name: z.string().trim().min(2).max(80).optional(),
+    code: z.string().trim().min(2).max(15).optional(),
+    annualQuota: z.number().int().min(0).max(365).optional(),
+    isPaid: z.boolean().optional(),
+    description: z.string().trim().max(300).optional().or(z.literal('')),
+  })
+  .refine((data) => Object.keys(data).length > 0, {
+    message: 'At least one field is required to update',
+  });
+export type UpdateLeaveTypeInput = z.infer<typeof updateLeaveTypeSchema>;

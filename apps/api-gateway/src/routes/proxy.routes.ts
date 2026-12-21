@@ -13,6 +13,7 @@ function getTargets() {
     { prefix: '/designations', targetBase: `${workforceUrl}/designations` },
     { prefix: '/employees', targetBase: `${workforceUrl}/employees` },
     { prefix: '/attendance', targetBase: `${workforceUrl}/attendance` },
+    { prefix: '/leaves', targetBase: `${workforceUrl}/leaves` },
     { prefix: '/salary-structures', targetBase: `${payrollUrl}/salary-structures` },
     { prefix: '/payroll', targetBase: `${payrollUrl}/payroll` },
     { prefix: '/salary-revisions', targetBase: `${payrollUrl}/salary-revisions` },
