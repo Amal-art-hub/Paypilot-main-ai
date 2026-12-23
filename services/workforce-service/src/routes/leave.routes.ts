@@ -1,12 +1,14 @@
 import { Router } from 'express';
 import {
   applyForLeaveHandler,
+  approveLeaveRequestHandler,
   cancelLeaveRequestHandler,
   createLeaveTypeHandler,
   deleteLeaveTypeHandler,
   getLeaveBalancesHandler,
   listLeaveRequestsHandler,
   listLeaveTypesHandler,
+  rejectLeaveRequestHandler,
   seedDefaultLeaveTypesHandler,
   updateLeaveTypeHandler,
 } from '../controllers/leave.controller';
@@ -52,5 +54,13 @@ router.patch(
   requireRole('COMPANY_ADMIN', 'HR_MANAGER', 'FINANCE_MANAGER', 'EMPLOYEE'),
   cancelLeaveRequestHandler,
 );
+
+// HR Leave Approval / Rejection
+router.patch(
+  '/:id/approve',
+  requireRole('COMPANY_ADMIN', 'HR_MANAGER'),
+  approveLeaveRequestHandler,
+);
+router.patch('/:id/reject', requireRole('COMPANY_ADMIN', 'HR_MANAGER'), rejectLeaveRequestHandler);
 
 export default router;

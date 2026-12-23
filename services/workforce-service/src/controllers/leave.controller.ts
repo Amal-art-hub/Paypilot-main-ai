@@ -1,8 +1,10 @@
 import type { NextFunction, Response } from 'express';
 import {
+  approveLeaveRequestSchema,
   createLeaveRequestSchema,
   createLeaveTypeSchema,
   LEAVE_REQUEST_STATUSES,
+  rejectLeaveRequestSchema,
   UnauthorizedError,
   updateLeaveTypeSchema,
   ValidationError,
@@ -11,12 +13,14 @@ import {
 import type { AuthenticatedRequest } from '../middlewares/auth.middleware';
 import {
   applyForLeave,
+  approveLeaveRequest,
   cancelLeaveRequest,
   createLeaveType,
   deleteLeaveType,
   getMyLeaveBalances,
   listLeaveRequests,
   listLeaveTypes,
+  rejectLeaveRequest,
   seedDefaultLeaveTypes,
   updateLeaveType,
 } from '../services/leave.service';
@@ -180,6 +184,53 @@ export async function cancelLeaveRequestHandler(
 
     const id = String(req.params.id ?? '');
     const leaveRequest = await cancelLeaveRequest(req.user.companyId, req.user.userId, id);
+    res.status(200).json({ leaveRequest });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function approveLeaveRequestHandler(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    if (!req.user) throw new UnauthorizedError();
+
+    const parsed = approveLeaveRequestSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      throw new ValidationError('Invalid approval data', parsed.error.flatten());
+    }
+
+    const id = String(req.params.id ?? '');
+    const result = await approveLeaveRequest(req.user.companyId, id, parsed.data, req.user.userId);
+    res.status(200).json(result);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function rejectLeaveRequestHandler(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    if (!req.user) throw new UnauthorizedError();
+
+    const parsed = rejectLeaveRequestSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      throw new ValidationError('Invalid rejection data', parsed.error.flatten());
+    }
+
+    const id = String(req.params.id ?? '');
+    const leaveRequest = await rejectLeaveRequest(
+      req.user.companyId,
+      id,
+      parsed.data,
+      req.user.userId,
+    );
     res.status(200).json({ leaveRequest });
   } catch (err) {
     next(err);

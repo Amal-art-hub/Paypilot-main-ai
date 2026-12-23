@@ -4,12 +4,15 @@ import {
   ForbiddenError,
   NotFoundError,
   ValidationError,
+  type ApproveLeaveRequestInput,
   type CreateLeaveRequestInput,
   type CreateLeaveTypeInput,
   type LeaveRequestStatus,
+  type RejectLeaveRequestInput,
   type Role,
   type UpdateLeaveTypeInput,
 } from '@paypilot/shared';
+import { DailyAttendance } from '../models/DailyAttendance';
 import { Employee } from '../models/Employee';
 import { LeaveRequest, type LeaveRequestDocument } from '../models/LeaveRequest';
 import { LeaveType, type LeaveTypeDocument } from '../models/LeaveType';
@@ -438,4 +441,120 @@ export async function cancelLeaveRequest(
   await doc.save();
 
   return toLeaveRequestDto(doc, { name: employee.name, employeeCode: employee.employeeCode });
+}
+
+function expandDateRange(startDate: string, endDate: string): string[] {
+  const [sy, sm, sd] = startDate.split('-').map(Number);
+  const [ey, em, ed] = endDate.split('-').map(Number);
+
+  const dates: string[] = [];
+  const cursor = new Date(Date.UTC(sy, sm - 1, sd));
+  const end = new Date(Date.UTC(ey, em - 1, ed));
+
+  while (cursor <= end) {
+    const y = cursor.getUTCFullYear();
+    const m = String(cursor.getUTCMonth() + 1).padStart(2, '0');
+    const d = String(cursor.getUTCDate()).padStart(2, '0');
+    dates.push(`${y}-${m}-${d}`);
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+  }
+
+  return dates;
+}
+
+export async function approveLeaveRequest(
+  companyId: string,
+  leaveRequestId: string,
+  input: ApproveLeaveRequestInput,
+  reviewerUserId: string,
+): Promise<{ leaveRequest: LeaveRequestDto; syncedAttendanceDays: number }> {
+  if (!mongoose.isValidObjectId(leaveRequestId)) {
+    throw new ValidationError('Invalid leave request ID');
+  }
+
+  const doc = await LeaveRequest.findOne({ _id: leaveRequestId, companyId });
+  if (!doc) {
+    throw new NotFoundError('Leave request not found');
+  }
+
+  if (doc.status !== 'PENDING') {
+    throw new ConflictError('Only pending leave requests can be approved');
+  }
+
+  doc.status = 'APPROVED';
+  doc.reviewedBy = reviewerUserId;
+  doc.reviewedAt = new Date();
+  doc.reviewerComment = input.comment || undefined;
+  await doc.save();
+
+  // Auto-Sync Approved Leave into DailyAttendance for every date in [startDate..endDate]
+  const dates = expandDateRange(doc.startDate, doc.endDate);
+  const attendanceStatus = doc.isPaid ? 'ON_LEAVE' : 'UNPAID_LEAVE';
+  const attendanceNote = `${doc.leaveTypeName} (${doc.leaveTypeCode})`;
+
+  for (const date of dates) {
+    await DailyAttendance.findOneAndUpdate(
+      { companyId, employeeId: doc.employeeId, date },
+      {
+        $set: {
+          status: attendanceStatus,
+          leaveRequestId: doc._id,
+          note: attendanceNote,
+          workingHours: 0,
+          overtimeHours: 0,
+          isLate: false,
+          lateMinutes: 0,
+        },
+        $unset: { checkInAt: 1, checkOutAt: 1 },
+      },
+      { upsert: true, new: true },
+    );
+  }
+
+  const employee = await Employee.findOne({ _id: doc.employeeId, companyId }).select(
+    'name employeeCode',
+  );
+
+  return {
+    leaveRequest: toLeaveRequestDto(
+      doc,
+      employee ? { name: employee.name, employeeCode: employee.employeeCode } : undefined,
+    ),
+    syncedAttendanceDays: dates.length,
+  };
+}
+
+export async function rejectLeaveRequest(
+  companyId: string,
+  leaveRequestId: string,
+  input: RejectLeaveRequestInput,
+  reviewerUserId: string,
+): Promise<LeaveRequestDto> {
+  if (!mongoose.isValidObjectId(leaveRequestId)) {
+    throw new ValidationError('Invalid leave request ID');
+  }
+
+  const doc = await LeaveRequest.findOne({ _id: leaveRequestId, companyId });
+  if (!doc) {
+    throw new NotFoundError('Leave request not found');
+  }
+
+  if (doc.status !== 'PENDING') {
+    throw new ConflictError('Only pending leave requests can be rejected');
+  }
+
+  doc.status = 'REJECTED';
+  doc.reviewedBy = reviewerUserId;
+  doc.reviewedAt = new Date();
+  doc.reviewerComment = input.comment;
+  await doc.save();
+
+  const employee = await Employee.findOne({ _id: doc.employeeId, companyId }).select(
+    'name employeeCode',
+  );
+
+  return toLeaveRequestDto(
+    doc,
+    employee ? { name: employee.name, employeeCode: employee.employeeCode } : undefined,
+  );
 }

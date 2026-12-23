@@ -293,3 +293,13 @@ export const createLeaveRequestSchema = z
     path: ['endDate'],
   });
 export type CreateLeaveRequestInput = z.infer<typeof createLeaveRequestSchema>;
+
+export const approveLeaveRequestSchema = z.object({
+  comment: z.string().trim().max(500).optional().or(z.literal('')),
+});
+export type ApproveLeaveRequestInput = z.infer<typeof approveLeaveRequestSchema>;
+
+export const rejectLeaveRequestSchema = z.object({
+  comment: z.string().trim().min(3, 'Rejection reason must be at least 3 characters').max(500),
+});
+export type RejectLeaveRequestInput = z.infer<typeof rejectLeaveRequestSchema>;
