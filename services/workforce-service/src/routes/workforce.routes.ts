@@ -2,7 +2,9 @@ import { Router } from 'express';
 import {
   checkInHandler,
   checkOutHandler,
+  getMonthlyAttendanceReportHandler,
   listDailyAttendanceHandler,
+  syncMonthlyAttendanceForPayrollHandler,
 } from '../controllers/dailyAttendance.controller';
 import {
   createEmployeeHandler,
@@ -63,6 +65,17 @@ router.get(
   '/attendance/daily',
   requireRole('COMPANY_ADMIN', 'HR_MANAGER', 'FINANCE_MANAGER', 'EMPLOYEE'),
   listDailyAttendanceHandler,
+);
+
+router.get(
+  '/attendance/monthly-report',
+  requireRole('COMPANY_ADMIN', 'HR_MANAGER', 'FINANCE_MANAGER'),
+  getMonthlyAttendanceReportHandler,
+);
+router.post(
+  '/attendance/monthly-report/sync',
+  requireRole('COMPANY_ADMIN', 'HR_MANAGER', 'FINANCE_MANAGER'),
+  syncMonthlyAttendanceForPayrollHandler,
 );
 
 router.patch('/employees/:id', requireRole('COMPANY_ADMIN', 'HR_MANAGER'), updateEmployeeHandler);

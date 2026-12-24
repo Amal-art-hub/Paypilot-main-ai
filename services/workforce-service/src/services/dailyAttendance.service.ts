@@ -12,6 +12,7 @@ import {
   type DailyAttendanceStatus,
 } from '../models/DailyAttendance';
 import { Employee } from '../models/Employee';
+import { Attendance } from '../models/Attendance';
 
 export const SHIFT_START_HOUR = 9;
 export const SHIFT_START_MINUTE = 30;
@@ -238,5 +239,200 @@ export async function listDailyAttendance(
     todayRecord: todayDoc
       ? toDailyAttendanceDto(todayDoc, empMap.get(String(todayDoc.employeeId)))
       : null,
+  };
+}
+
+export interface MonthlyAttendanceReportRow {
+  employeeId: string;
+  employeeName: string;
+  employeeCode: string;
+  department: string;
+  month: string;
+  workingDays: number;
+  presentDays: number;
+  paidLeaveDays: number;
+  unpaidLeaveDays: number;
+  absentDays: number;
+  lopDays: number;
+  payableDays: number;
+  totalWorkingHours: number;
+  totalOvertimeHours: number;
+  lateDays: number;
+  totalLateMinutes: number;
+}
+
+export interface MonthlyAttendanceReportDto {
+  month: string;
+  workingDays: number;
+  summary: {
+    totalEmployees: number;
+    totalPresentDays: number;
+    totalPaidLeaveDays: number;
+    totalUnpaidLeaveDays: number;
+    totalOvertimeHours: number;
+    totalLateDays: number;
+  };
+  report: MonthlyAttendanceReportRow[];
+}
+
+function getCurrentMonthString(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  return `${y}-${m}`;
+}
+
+export function countWeekdaysInMonth(month: string): number {
+  const [year, mon] = month.split('-').map(Number);
+  const daysInMonth = new Date(Date.UTC(year, mon, 0)).getUTCDate();
+  let weekdays = 0;
+
+  for (let day = 1; day <= daysInMonth; day++) {
+    const dow = new Date(Date.UTC(year, mon - 1, day)).getUTCDay(); // 0 = Sun, 6 = Sat
+    if (dow >= 1 && dow <= 5) {
+      weekdays++;
+    }
+  }
+
+  return weekdays;
+}
+
+function roundTwo(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+export async function getMonthlyAttendanceReport(
+  companyId: string,
+  month?: string,
+): Promise<MonthlyAttendanceReportDto> {
+  const targetMonth = month || getCurrentMonthString();
+  if (!/^\d{4}-\d{2}$/.test(targetMonth)) {
+    throw new ValidationError('Month must be in YYYY-MM format');
+  }
+
+  const workingDays = countWeekdaysInMonth(targetMonth);
+
+  const [employees, records] = await Promise.all([
+    Employee.find({ companyId, status: 'ACTIVE' }).sort({ employeeCode: 1, name: 1 }),
+    DailyAttendance.find({
+      companyId,
+      date: { $regex: `^${targetMonth}-` },
+    }),
+  ]);
+
+  const recordsByEmployee = new Map<string, DailyAttendanceDocument[]>();
+  for (const rec of records) {
+    const empKey = String(rec.employeeId);
+    const list = recordsByEmployee.get(empKey) ?? [];
+    list.push(rec);
+    recordsByEmployee.set(empKey, list);
+  }
+
+  let totalPresentDays = 0;
+  let totalPaidLeaveDays = 0;
+  let totalUnpaidLeaveDays = 0;
+  let totalOvertimeHours = 0;
+  let totalLateDays = 0;
+
+  const report: MonthlyAttendanceReportRow[] = employees.map((emp) => {
+    const empId = String(emp._id);
+    const empRecords = recordsByEmployee.get(empId) ?? [];
+
+    let presentDays = 0;
+    let paidLeaveDays = 0;
+    let unpaidLeaveDays = 0;
+    let absentDays = 0;
+    let workingHours = 0;
+    let overtimeHours = 0;
+    let lateDays = 0;
+    let totalLateMinutes = 0;
+
+    for (const r of empRecords) {
+      if (r.status === 'PRESENT') presentDays += 1;
+      else if (r.status === 'HALF_DAY') presentDays += 0.5;
+      else if (r.status === 'ON_LEAVE') paidLeaveDays += 1;
+      else if (r.status === 'UNPAID_LEAVE') unpaidLeaveDays += 1;
+      else if (r.status === 'ABSENT') absentDays += 1;
+
+      workingHours += r.workingHours ?? 0;
+      overtimeHours += r.overtimeHours ?? 0;
+      if (r.isLate) {
+        lateDays += 1;
+        totalLateMinutes += r.lateMinutes ?? 0;
+      }
+    }
+
+    const lopDays = unpaidLeaveDays + absentDays;
+    const payableDays = Math.max(0, workingDays - lopDays);
+
+    totalPresentDays += presentDays;
+    totalPaidLeaveDays += paidLeaveDays;
+    totalUnpaidLeaveDays += unpaidLeaveDays;
+    totalOvertimeHours += overtimeHours;
+    totalLateDays += lateDays;
+
+    return {
+      employeeId: empId,
+      employeeName: emp.name,
+      employeeCode: emp.employeeCode,
+      department: emp.department,
+      month: targetMonth,
+      workingDays,
+      presentDays,
+      paidLeaveDays,
+      unpaidLeaveDays,
+      absentDays,
+      lopDays,
+      payableDays,
+      totalWorkingHours: roundTwo(workingHours),
+      totalOvertimeHours: roundTwo(overtimeHours),
+      lateDays,
+      totalLateMinutes,
+    };
+  });
+
+  return {
+    month: targetMonth,
+    workingDays,
+    summary: {
+      totalEmployees: employees.length,
+      totalPresentDays: roundTwo(totalPresentDays),
+      totalPaidLeaveDays,
+      totalUnpaidLeaveDays,
+      totalOvertimeHours: roundTwo(totalOvertimeHours),
+      totalLateDays,
+    },
+    report,
+  };
+}
+
+export async function syncMonthlyAttendanceToPayroll(
+  companyId: string,
+  month?: string,
+): Promise<{ month: string; syncedCount: number; report: MonthlyAttendanceReportRow[] }> {
+  const reportData = await getMonthlyAttendanceReport(companyId, month);
+
+  for (const row of reportData.report) {
+    await Attendance.findOneAndUpdate(
+      {
+        companyId,
+        employeeId: new mongoose.Types.ObjectId(row.employeeId),
+        month: reportData.month,
+      },
+      {
+        $set: {
+          workingDays: row.workingDays,
+          presentDays: row.payableDays,
+          overtimeHours: row.totalOvertimeHours,
+        },
+      },
+      { upsert: true, new: true },
+    );
+  }
+
+  return {
+    month: reportData.month,
+    syncedCount: reportData.report.length,
+    report: reportData.report,
   };
 }

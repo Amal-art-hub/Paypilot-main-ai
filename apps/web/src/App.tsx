@@ -17,6 +17,7 @@ import EmployeeProfilePage from './pages/HR/EmployeeProfilePage';
 import EditEmployeePage from './pages/HR/EditEmployeePage';
 import SalariesPage from './pages/HR/SalariesPage';
 import HrLeavesPage from './pages/HR/HrLeavesPage';
+import HrAttendancePage from './pages/HR/HrAttendancePage';
 import { FINANCE_NAV_ITEMS } from './config/financeNav';
 import FinanceDashboardPage from './pages/Finance/FinanceDashboardPage';
 import SalaryApprovalsPage from './pages/Finance/SalaryApprovalsPage';
@@ -68,6 +69,7 @@ export default function App() {
           <Route path="employees/:id/edit" element={<EditEmployeePage />} />
           <Route path="salaries" element={<SalariesPage />} />
           <Route path="leaves" element={<HrLeavesPage />} />
+          <Route path="attendance" element={<HrAttendancePage />} />
           <Route path="*" element={<Navigate to="/hr" replace />} />
         </Route>
 
@@ -86,6 +88,7 @@ export default function App() {
         >
           <Route index element={<FinanceDashboardPage />} />
           <Route path="revisions" element={<SalaryApprovalsPage />} />
+          <Route path="attendance" element={<HrAttendancePage />} />
           <Route path="*" element={<Navigate to="/finance" replace />} />
         </Route>
 
