@@ -19,7 +19,8 @@ import {
 import { Company } from '../models/Company';
 import { User, type UserDocument } from '../models/User';
 import { hashToken, signAccessToken, signRefreshToken, verifyRefreshToken } from '../utils/jwt';
-import { sendOtpEmail, sendPasswordResetOtpEmail, sendUserInviteEmail } from '../utils/mailer';
+import { sendOtpEmail, sendPasswordResetOtpEmail } from '../utils/mailer';
+import { enqueueInviteEmailJob } from '../queues/email.queue';
 import { generateOtpCode } from '../utils/otp';
 import { comparePassword, hashPassword } from '../utils/password';
 
@@ -257,7 +258,12 @@ export async function createCompanyUser(
     otpExpiresAt: new Date(Date.now() + INVITE_TTL_MS),
   });
 
-  await sendUserInviteEmail(user.email, user.role, inviteCode, user.name);
+  await enqueueInviteEmailJob({
+    toEmail: user.email,
+    role: user.role,
+    otpCode: inviteCode,
+    invitedName: user.name,
+  });
 
   return {
     id: String(user._id),

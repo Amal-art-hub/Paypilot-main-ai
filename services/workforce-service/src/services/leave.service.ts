@@ -16,6 +16,7 @@ import { DailyAttendance } from '../models/DailyAttendance';
 import { Employee } from '../models/Employee';
 import { LeaveRequest, type LeaveRequestDocument } from '../models/LeaveRequest';
 import { LeaveType, type LeaveTypeDocument } from '../models/LeaveType';
+import { enqueueLeaveReviewedEmailJob } from '../queues/email.queue';
 
 export interface LeaveTypeDto {
   id: string;
@@ -512,8 +513,21 @@ export async function approveLeaveRequest(
   }
 
   const employee = await Employee.findOne({ _id: doc.employeeId, companyId }).select(
-    'name employeeCode',
+    'name employeeCode email',
   );
+
+  if (employee?.email) {
+    void enqueueLeaveReviewedEmailJob({
+      toEmail: employee.email,
+      employeeName: employee.name,
+      leaveTypeName: doc.leaveTypeName,
+      startDate: doc.startDate,
+      endDate: doc.endDate,
+      totalDays: doc.totalDays,
+      status: 'APPROVED',
+      reviewerComment: doc.reviewerComment,
+    });
+  }
 
   return {
     leaveRequest: toLeaveRequestDto(
@@ -550,8 +564,21 @@ export async function rejectLeaveRequest(
   await doc.save();
 
   const employee = await Employee.findOne({ _id: doc.employeeId, companyId }).select(
-    'name employeeCode',
+    'name employeeCode email',
   );
+
+  if (employee?.email) {
+    void enqueueLeaveReviewedEmailJob({
+      toEmail: employee.email,
+      employeeName: employee.name,
+      leaveTypeName: doc.leaveTypeName,
+      startDate: doc.startDate,
+      endDate: doc.endDate,
+      totalDays: doc.totalDays,
+      status: 'REJECTED',
+      reviewerComment: doc.reviewerComment,
+    });
+  }
 
   return toLeaveRequestDto(
     doc,

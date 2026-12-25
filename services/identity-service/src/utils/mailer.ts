@@ -106,3 +106,58 @@ export async function sendUserInviteEmail(
     html: `<p>Hi <strong>${invitedName}</strong>,</p><p>You have been invited to PayPilot AI as <strong>${role}</strong>.</p><p>Your 6-digit invite code is: <strong>${otpCode}</strong> (expires in 24 hours).</p><p><a href="${activateUrl}">Activate your account</a></p>`,
   });
 }
+
+export async function sendLeaveReviewedEmail(params: {
+  toEmail: string;
+  employeeName: string;
+  leaveTypeName: string;
+  startDate: string;
+  endDate: string;
+  totalDays: number;
+  status: 'APPROVED' | 'REJECTED';
+  reviewerComment?: string;
+}): Promise<void> {
+  const host = process.env.SMTP_HOST;
+  const user = process.env.SMTP_USER;
+  const pass = process.env.SMTP_PASS;
+
+  if (process.env.NODE_ENV !== 'production' || !host || !user || !pass) {
+    console.log('');
+    console.log('==================================================');
+    console.log(
+      `[identity-service][Async Email] Leave ${params.status} for ${params.employeeName} (${params.toEmail})`,
+    );
+    console.log(
+      `[identity-service][Async Email] ${params.leaveTypeName}: ${params.startDate} -> ${params.endDate} (${params.totalDays}d)`,
+    );
+    if (params.reviewerComment) {
+      console.log(`[identity-service][Async Email] HR Note: ${params.reviewerComment}`);
+    }
+    console.log('==================================================');
+    console.log('');
+  }
+
+  if (!host || !user || !pass) {
+    return;
+  }
+
+  const transporter = nodemailer.createTransport({
+    host,
+    port: Number(process.env.SMTP_PORT) || 587,
+    secure: Number(process.env.SMTP_PORT) === 465,
+    auth: { user, pass },
+  });
+
+  const dateText =
+    params.startDate === params.endDate
+      ? params.startDate
+      : `${params.startDate} to ${params.endDate}`;
+
+  await transporter.sendMail({
+    from: process.env.SMTP_FROM || user,
+    to: params.toEmail,
+    subject: `PayPilot AI — Your ${params.leaveTypeName} was ${params.status}`,
+    text: `Hi ${params.employeeName}, your ${params.totalDays}-day ${params.leaveTypeName} (${dateText}) was ${params.status}.${params.reviewerComment ? ` HR Note: ${params.reviewerComment}` : ''}`,
+    html: `<p>Hi <strong>${params.employeeName}</strong>,</p><p>Your ${params.totalDays}-day <strong>${params.leaveTypeName}</strong> (${dateText}) has been <strong>${params.status}</strong>.</p>${params.reviewerComment ? `<p><strong>HR Note:</strong> ${params.reviewerComment}</p>` : ''}`,
+  });
+}
