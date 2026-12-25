@@ -10,6 +10,9 @@ export const DAILY_ATTENDANCE_STATUSES = [
 
 export type DailyAttendanceStatus = (typeof DAILY_ATTENDANCE_STATUSES)[number];
 
+export const OVERTIME_STATUSES = ['NONE', 'PENDING', 'APPROVED', 'REJECTED'] as const;
+export type OvertimeStatus = (typeof OVERTIME_STATUSES)[number];
+
 export interface DailyAttendanceDocument extends Document {
   companyId: string;
   employeeId: Types.ObjectId;
@@ -20,6 +23,9 @@ export interface DailyAttendanceDocument extends Document {
   lateMinutes: number;
   isLate: boolean;
   overtimeHours: number;
+  overtimeStatus: OvertimeStatus;
+  overtimeReviewedBy?: string;
+  overtimeReviewNote?: string;
   status: DailyAttendanceStatus;
   leaveRequestId?: Types.ObjectId;
   note?: string;
@@ -38,6 +44,13 @@ const dailyAttendanceSchema = new Schema<DailyAttendanceDocument>(
     lateMinutes: { type: Number, default: 0, min: 0 },
     isLate: { type: Boolean, default: false },
     overtimeHours: { type: Number, default: 0, min: 0 },
+    overtimeStatus: {
+      type: String,
+      enum: OVERTIME_STATUSES,
+      default: 'NONE',
+    },
+    overtimeReviewedBy: { type: String, trim: true },
+    overtimeReviewNote: { type: String, trim: true },
     status: {
       type: String,
       enum: DAILY_ATTENDANCE_STATUSES,

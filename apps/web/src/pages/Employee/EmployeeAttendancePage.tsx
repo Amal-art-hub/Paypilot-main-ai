@@ -14,6 +14,7 @@ interface DailyAttendanceItem {
   lateMinutes: number;
   isLate: boolean;
   overtimeHours: number;
+  overtimeStatus?: 'NONE' | 'PENDING' | 'APPROVED' | 'REJECTED';
   status: 'PRESENT' | 'HALF_DAY' | 'ON_LEAVE' | 'UNPAID_LEAVE' | 'ABSENT';
   note?: string;
 }
@@ -53,6 +54,7 @@ export default function EmployeeAttendancePage() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [checkOutNote, setCheckOutNote] = useState('');
   const [clock, setClock] = useState(() => new Date());
 
   // Live clock updating every second
@@ -117,11 +119,13 @@ export default function EmployeeAttendancePage() {
     try {
       const res = await apiRequest<{ record: DailyAttendanceItem }>('/attendance/check-out', {
         method: 'POST',
+        body: JSON.stringify({ note: checkOutNote.trim() || undefined }),
       });
+      setCheckOutNote('');
       setTodayRecord(res.record);
       setRecords((prev) => prev.map((r) => (r.id === res.record.id ? res.record : r)));
       setSuccess(
-        `Checked out at ${formatTime(res.record.checkOutAt)}. Working hours: ${res.record.workingHours}h, Overtime: ${res.record.overtimeHours}h.`,
+        `Checked out at ${formatTime(res.record.checkOutAt)}. Working hours: ${res.record.workingHours}h, Overtime: ${res.record.overtimeHours}h${res.record.overtimeHours > 0 ? ' (Pending HR Approval)' : ''}.`,
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Check-out failed');
@@ -135,7 +139,10 @@ export default function EmployeeAttendancePage() {
   ).length;
   const totalWorkingHours = Number(records.reduce((sum, r) => sum + r.workingHours, 0).toFixed(2));
   const totalOvertimeHours = Number(
-    records.reduce((sum, r) => sum + r.overtimeHours, 0).toFixed(2),
+    records
+      .filter((r) => r.overtimeStatus === 'APPROVED')
+      .reduce((sum, r) => sum + r.overtimeHours, 0)
+      .toFixed(2),
   );
   const lateDays = records.filter((r) => r.isLate).length;
 
@@ -240,14 +247,23 @@ export default function EmployeeAttendancePage() {
               {submitting ? 'Checking In...' : 'Check In Now'}
             </button>
           ) : !todayRecord.checkOutAt ? (
-            <button
-              type="button"
-              disabled={submitting}
-              onClick={() => void handleCheckOut()}
-              className="px-6 py-3 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white text-sm font-semibold cursor-pointer shadow-xs transition"
-            >
-              {submitting ? 'Checking Out...' : 'Check Out Now'}
-            </button>
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+              <input
+                type="text"
+                value={checkOutNote}
+                onChange={(e) => setCheckOutNote(e.target.value)}
+                placeholder="Optional note (e.g. OT reason)"
+                className="px-3 py-2.5 text-xs border border-gray-200 rounded-xl focus:outline-none focus:border-[#0E836C] w-full sm:w-56"
+              />
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => void handleCheckOut()}
+                className="px-6 py-3 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white text-sm font-semibold cursor-pointer shadow-xs transition shrink-0"
+              >
+                {submitting ? 'Checking Out...' : 'Check Out Now'}
+              </button>
+            </div>
           ) : (
             <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-2.5 text-xs text-[#0D3830]">
               <p className="font-bold text-[#0E836C]">Day Completed</p>
@@ -283,7 +299,7 @@ export default function EmployeeAttendancePage() {
           <p className="text-2xl font-bold text-gray-900 mt-2">
             {loading ? '—' : `${totalOvertimeHours}h`}
           </p>
-          <p className="text-[11px] text-gray-400 mt-1">Hours worked beyond 8h / day</p>
+          <p className="text-[11px] text-gray-400 mt-1">Approved overtime beyond 8h / day</p>
         </div>
       </div>
 
@@ -337,8 +353,31 @@ export default function EmployeeAttendancePage() {
                         <span className="text-gray-400">On Time</span>
                       )}
                     </td>
-                    <td className="px-5 py-3.5 font-semibold text-[#0E836C]">
-                      {rec.overtimeHours > 0 ? `+${rec.overtimeHours}h` : '—'}
+                    <td className="px-5 py-3.5 font-semibold">
+                      {rec.overtimeHours > 0 ? (
+                        <span
+                          className={
+                            rec.overtimeStatus === 'APPROVED'
+                              ? 'text-[#0E836C]'
+                              : rec.overtimeStatus === 'REJECTED'
+                                ? 'text-red-500 line-through'
+                                : 'text-amber-600'
+                          }
+                        >
+                          +{rec.overtimeHours}h{' '}
+                          <span className="text-[10px]">
+                            (
+                            {rec.overtimeStatus === 'APPROVED'
+                              ? 'Approved'
+                              : rec.overtimeStatus === 'REJECTED'
+                                ? 'Rejected'
+                                : 'Pending'}
+                            )
+                          </span>
+                        </span>
+                      ) : (
+                        <span className="text-gray-400">—</span>
+                      )}
                     </td>
                   </tr>
                 ))}

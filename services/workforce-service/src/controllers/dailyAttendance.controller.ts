@@ -1,11 +1,14 @@
 import type { NextFunction, Response } from 'express';
-import { UnauthorizedError } from '@paypilot/shared';
+import { UnauthorizedError, ValidationError } from '@paypilot/shared';
 import type { AuthenticatedRequest } from '../middlewares/auth.middleware';
+import { OVERTIME_STATUSES, type OvertimeStatus } from '../models/DailyAttendance';
+
 import {
   checkInEmployee,
   checkOutEmployee,
   getMonthlyAttendanceReport,
   listDailyAttendance,
+  reviewDailyOvertime,
   syncMonthlyAttendanceToPayroll,
 } from '../services/dailyAttendance.service';
 
@@ -32,7 +35,8 @@ export async function checkOutHandler(
   try {
     if (!req.user) throw new UnauthorizedError();
 
-    const record = await checkOutEmployee(req.user.companyId, req.user.userId);
+    const note = req.body && typeof req.body.note === 'string' ? req.body.note : undefined;
+    const record = await checkOutEmployee(req.user.companyId, req.user.userId, note);
     res.status(200).json({ record });
   } catch (err) {
     next(err);
@@ -49,11 +53,23 @@ export async function listDailyAttendanceHandler(
 
     const month = typeof req.query.month === 'string' ? req.query.month : undefined;
     const employeeId = typeof req.query.employeeId === 'string' ? req.query.employeeId : undefined;
+    const search = typeof req.query.search === 'string' ? req.query.search : undefined;
+    const rawOtStatus =
+      typeof req.query.overtimeStatus === 'string' ? req.query.overtimeStatus : undefined;
+    const overtimeStatus =
+      rawOtStatus && (OVERTIME_STATUSES as readonly string[]).includes(rawOtStatus)
+        ? (rawOtStatus as OvertimeStatus)
+        : undefined;
+
+    const rawPage = typeof req.query.page === 'string' ? Number(req.query.page) : undefined;
+    const rawLimit = typeof req.query.limit === 'string' ? Number(req.query.limit) : undefined;
+    const page = rawPage && Number.isInteger(rawPage) && rawPage > 0 ? rawPage : undefined;
+    const limit = rawLimit && Number.isInteger(rawLimit) && rawLimit > 0 ? rawLimit : undefined;
 
     const result = await listDailyAttendance(
       req.user.companyId,
       { userId: req.user.userId, role: req.user.role },
-      { month, employeeId },
+      { month, employeeId, search, overtimeStatus, page, limit },
     );
     res.status(200).json(result);
   } catch (err) {
@@ -92,6 +108,33 @@ export async function syncMonthlyAttendanceForPayrollHandler(
       queryMonth || bodyMonth,
     );
     res.status(200).json(result);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function reviewOvertimeHandler(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    if (!req.user) throw new UnauthorizedError();
+
+    const action = req.body?.action;
+    if (action !== 'APPROVE' && action !== 'REJECT') {
+      throw new ValidationError('Action must be APPROVE or REJECT');
+    }
+    const note = typeof req.body?.note === 'string' ? req.body.note : undefined;
+
+    const id = String(req.params.id ?? '');
+    const record = await reviewDailyOvertime(
+      req.user.companyId,
+      id,
+      { action, note },
+      req.user.userId,
+    );
+    res.status(200).json({ record });
   } catch (err) {
     next(err);
   }

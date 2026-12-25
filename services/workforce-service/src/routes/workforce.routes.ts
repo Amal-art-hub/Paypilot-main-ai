@@ -5,6 +5,7 @@ import {
   getMonthlyAttendanceReportHandler,
   listDailyAttendanceHandler,
   syncMonthlyAttendanceForPayrollHandler,
+  reviewOvertimeHandler,
 } from '../controllers/dailyAttendance.controller';
 import {
   createEmployeeHandler,
@@ -65,6 +66,12 @@ router.get(
   '/attendance/daily',
   requireRole('COMPANY_ADMIN', 'HR_MANAGER', 'FINANCE_MANAGER', 'EMPLOYEE'),
   listDailyAttendanceHandler,
+);
+
+router.patch(
+  '/attendance/daily/:id/overtime',
+  requireRole('COMPANY_ADMIN', 'HR_MANAGER'),
+  reviewOvertimeHandler,
 );
 
 router.get(

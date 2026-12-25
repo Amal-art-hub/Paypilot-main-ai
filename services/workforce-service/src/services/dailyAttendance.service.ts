@@ -10,6 +10,7 @@ import {
   DailyAttendance,
   type DailyAttendanceDocument,
   type DailyAttendanceStatus,
+  type OvertimeStatus,
 } from '../models/DailyAttendance';
 import { Employee } from '../models/Employee';
 import { Attendance } from '../models/Attendance';
@@ -31,6 +32,8 @@ export interface DailyAttendanceDto {
   lateMinutes: number;
   isLate: boolean;
   overtimeHours: number;
+  overtimeStatus: OvertimeStatus;
+  overtimeReviewNote?: string;
   status: DailyAttendanceStatus;
   leaveRequestId?: string;
   note?: string;
@@ -80,6 +83,8 @@ function toDailyAttendanceDto(
     lateMinutes: doc.lateMinutes,
     isLate: doc.isLate,
     overtimeHours: doc.overtimeHours,
+    overtimeStatus: doc.overtimeStatus ?? 'NONE',
+    overtimeReviewNote: doc.overtimeReviewNote,
     status: doc.status,
     leaveRequestId: doc.leaveRequestId ? String(doc.leaveRequestId) : undefined,
     note: doc.note,
@@ -159,6 +164,7 @@ export async function checkInEmployee(
 export async function checkOutEmployee(
   companyId: string,
   userId: string,
+  note?: string,
   customTime?: Date,
 ): Promise<DailyAttendanceDto> {
   const employee = await resolveActiveEmployee(companyId, userId);
@@ -183,6 +189,11 @@ export async function checkOutEmployee(
   record.checkOutAt = now;
   record.workingHours = workingHours;
   record.overtimeHours = overtimeHours;
+  // Overtime above 8h always starts as PENDING until HR approves it!
+  record.overtimeStatus = overtimeHours > 0 ? 'PENDING' : 'NONE';
+  if (note && note.trim().length > 0) {
+    record.note = note.trim().slice(0, 300);
+  }
   await record.save();
 
   return toDailyAttendanceDto(record, {
@@ -191,11 +202,67 @@ export async function checkOutEmployee(
   });
 }
 
+export async function reviewDailyOvertime(
+  companyId: string,
+  recordId: string,
+  input: { action: 'APPROVE' | 'REJECT'; note?: string },
+  reviewerUserId: string,
+): Promise<DailyAttendanceDto> {
+  if (!mongoose.isValidObjectId(recordId)) {
+    throw new ValidationError('Invalid attendance record ID');
+  }
+
+  const record = await DailyAttendance.findOne({ _id: recordId, companyId });
+  if (!record) {
+    throw new NotFoundError('Attendance record not found');
+  }
+
+  if (record.overtimeHours <= 0) {
+    throw new ValidationError('This attendance record has no overtime hours to review');
+  }
+
+  if (record.overtimeStatus !== 'PENDING') {
+    throw new ConflictError('This overtime entry has already been reviewed');
+  }
+
+  record.overtimeStatus = input.action === 'APPROVE' ? 'APPROVED' : 'REJECTED';
+  record.overtimeReviewedBy = reviewerUserId;
+  record.overtimeReviewNote = input.note?.trim() || undefined;
+  await record.save();
+
+  const employee = await Employee.findOne({ _id: record.employeeId, companyId }).select(
+    'name employeeCode',
+  );
+
+  return toDailyAttendanceDto(
+    record,
+    employee ? { name: employee.name, employeeCode: employee.employeeCode } : undefined,
+  );
+}
+
+export interface DailyAttendancePagination {
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+}
+
 export async function listDailyAttendance(
   companyId: string,
   requester: { userId: string; role: Role },
-  filters?: { month?: string; employeeId?: string },
-): Promise<{ records: DailyAttendanceDto[]; todayRecord: DailyAttendanceDto | null }> {
+  filters?: {
+    month?: string;
+    employeeId?: string;
+    search?: string;
+    overtimeStatus?: OvertimeStatus;
+    page?: number;
+    limit?: number;
+  },
+): Promise<{
+  records: DailyAttendanceDto[];
+  todayRecord: DailyAttendanceDto | null;
+  pagination: DailyAttendancePagination;
+}> {
   const query: Record<string, unknown> = { companyId };
   let selfEmployeeId: mongoose.Types.ObjectId | null = null;
 
@@ -211,6 +278,24 @@ export async function listDailyAttendance(
       throw new ValidationError('Invalid employeeId filter');
     }
     query.employeeId = new mongoose.Types.ObjectId(filters.employeeId);
+  } else if (filters?.search && filters.search.trim().length > 0) {
+    const escaped = filters.search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const regex = new RegExp(escaped, 'i');
+    const matched = await Employee.find({
+      companyId,
+      $or: [{ name: regex }, { employeeCode: regex }],
+    }).select('_id');
+
+    if (matched.length === 0) {
+      const safePage = filters.page ?? 1;
+      const safeLimit = Math.min(100, filters.limit ?? 20);
+      return {
+        records: [],
+        todayRecord: null,
+        pagination: { page: safePage, limit: safeLimit, total: 0, totalPages: 1 },
+      };
+    }
+    query.employeeId = { $in: matched.map((m) => m._id) };
   }
 
   if (filters?.month) {
@@ -220,10 +305,23 @@ export async function listDailyAttendance(
     query.date = { $regex: `^${filters.month}-` };
   }
 
-  const today = toLocalDateString(new Date());
+  if (filters?.overtimeStatus) {
+    query.overtimeStatus = filters.overtimeStatus;
+  }
 
-  const [docs, employees, todayDoc] = await Promise.all([
-    DailyAttendance.find(query).sort({ date: -1, createdAt: -1 }),
+  const today = toLocalDateString(new Date());
+  const usePagination = typeof filters?.limit === 'number' && filters.limit > 0;
+  const page = filters?.page ?? 1;
+  const limit = usePagination ? Math.min(100, filters.limit as number) : 0;
+
+  const findQuery = DailyAttendance.find(query).sort({ date: -1, createdAt: -1 });
+  if (usePagination) {
+    findQuery.skip((page - 1) * limit).limit(limit);
+  }
+
+  const [docs, total, employees, todayDoc] = await Promise.all([
+    findQuery,
+    DailyAttendance.countDocuments(query),
     Employee.find({ companyId }).select('name employeeCode'),
     selfEmployeeId
       ? DailyAttendance.findOne({ companyId, employeeId: selfEmployeeId, date: today })
@@ -234,11 +332,19 @@ export async function listDailyAttendance(
     employees.map((e) => [String(e._id), { name: e.name, employeeCode: e.employeeCode }]),
   );
 
+  const effectiveLimit = usePagination ? limit : Math.max(1, total);
+
   return {
     records: docs.map((doc) => toDailyAttendanceDto(doc, empMap.get(String(doc.employeeId)))),
     todayRecord: todayDoc
       ? toDailyAttendanceDto(todayDoc, empMap.get(String(todayDoc.employeeId)))
       : null,
+    pagination: {
+      page: usePagination ? page : 1,
+      limit: effectiveLimit,
+      total,
+      totalPages: Math.max(1, Math.ceil(total / effectiveLimit)),
+    },
   };
 }
 
@@ -257,6 +363,7 @@ export interface MonthlyAttendanceReportRow {
   payableDays: number;
   totalWorkingHours: number;
   totalOvertimeHours: number;
+  pendingOvertimeHours: number;
   lateDays: number;
   totalLateMinutes: number;
 }
@@ -344,6 +451,7 @@ export async function getMonthlyAttendanceReport(
     let absentDays = 0;
     let workingHours = 0;
     let overtimeHours = 0;
+    let pendingOvertimeHours = 0;
     let lateDays = 0;
     let totalLateMinutes = 0;
 
@@ -355,7 +463,11 @@ export async function getMonthlyAttendanceReport(
       else if (r.status === 'ABSENT') absentDays += 1;
 
       workingHours += r.workingHours ?? 0;
-      overtimeHours += r.overtimeHours ?? 0;
+      if (r.overtimeStatus === 'APPROVED') {
+        overtimeHours += r.overtimeHours ?? 0;
+      } else if (r.overtimeStatus === 'PENDING') {
+        pendingOvertimeHours += r.overtimeHours ?? 0;
+      }
       if (r.isLate) {
         lateDays += 1;
         totalLateMinutes += r.lateMinutes ?? 0;
@@ -386,6 +498,7 @@ export async function getMonthlyAttendanceReport(
       payableDays,
       totalWorkingHours: roundTwo(workingHours),
       totalOvertimeHours: roundTwo(overtimeHours),
+      pendingOvertimeHours: roundTwo(pendingOvertimeHours),
       lateDays,
       totalLateMinutes,
     };
