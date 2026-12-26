@@ -66,7 +66,7 @@ describe('Compensation API (Week 3 — Structures, History, Revisions & Approval
     await mongoServer.stop();
   });
 
-  it('assigns and updates salary structures, blocks deductions > gross (400), and records history', async () => {
+  it('assigns initial salary structure, blocks deductions > gross (400) and direct overwrites (409), and records INITIAL history', async () => {
     const invalidRes = await request(app)
       .post('/salary-structures')
       .set('Authorization', `Bearer ${hrToken}`)
@@ -110,29 +110,21 @@ describe('Compensation API (Week 3 — Structures, History, Revisions & Approval
         deductions: 3000,
         effectiveFrom: '2026-04-01',
       });
-    expect(updateRes.status).toBe(200);
-    expect(updateRes.body.salaryStructure.netSalary).toBe(57000);
+    expect(updateRes.status).toBe(409);
 
     const detailRes = await request(app)
       .get('/salary-structures/emp-1')
       .set('Authorization', `Bearer ${hrToken}`);
     expect(detailRes.status).toBe(200);
-    expect(detailRes.body.salaryStructure.netSalary).toBe(57000);
-    expect(detailRes.body.history).toHaveLength(2);
+    expect(detailRes.body.salaryStructure.netSalary).toBe(52000);
+    expect(detailRes.body.history).toHaveLength(1);
     expect(detailRes.body.history[0]).toMatchObject({
-      source: 'DIRECT_UPDATE',
-      basic: 45000,
-      netSalary: 57000,
-      effectiveFrom: '2026-04-01',
-    });
-    expect(detailRes.body.history[0].effectiveTo).toBeUndefined();
-    expect(detailRes.body.history[1]).toMatchObject({
       source: 'INITIAL',
       basic: 40000,
       netSalary: 52000,
       effectiveFrom: '2026-01-01',
-      effectiveTo: '2026-04-01',
     });
+    expect(detailRes.body.history[0].effectiveTo).toBeUndefined();
   });
 
   it('requires initial salary (404), submits pending revision, keeps current salary unchanged, and blocks duplicates (409)', async () => {

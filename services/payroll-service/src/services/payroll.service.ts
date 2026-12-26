@@ -151,26 +151,21 @@ export async function upsertSalaryStructure(
 ): Promise<SalaryStructureDto> {
   const effectiveFrom = input.effectiveFrom || new Date().toISOString().slice(0, 10);
   const existing = await SalaryStructure.findOne({ companyId, employeeId: input.employeeId });
+  if (existing) {
+    throw new ConflictError(
+      'Salary structure is already assigned. Submit a salary revision request for Finance approval.',
+    );
+  }
 
-  const doc = await SalaryStructure.findOneAndUpdate(
-    { companyId, employeeId: input.employeeId },
-    {
-      $set: {
-        basic: input.basic,
-        hra: input.hra,
-        allowances: input.allowances,
-        deductions: input.deductions,
-        effectiveFrom,
-      },
-    },
-    { upsert: true, new: true },
-  );
-
-  // പഴയ open history entry close ചെയ്ത്, പുതിയ salary snapshot Passbook-ൽ save ചെയ്യുന്നു
-  await SalaryHistory.updateMany(
-    { companyId, employeeId: input.employeeId, effectiveTo: { $exists: false } },
-    { $set: { effectiveTo: effectiveFrom } },
-  );
+  const doc = await SalaryStructure.create({
+    companyId,
+    employeeId: input.employeeId,
+    basic: input.basic,
+    hra: input.hra,
+    allowances: input.allowances,
+    deductions: input.deductions,
+    effectiveFrom,
+  });
 
   const { grossSalary, netSalary } = computeSalaryTotals(doc);
   await SalaryHistory.create({
@@ -183,9 +178,9 @@ export async function upsertSalaryStructure(
     grossSalary,
     netSalary,
     effectiveFrom,
-    source: existing ? 'DIRECT_UPDATE' : 'INITIAL',
+    source: 'INITIAL',
     changedBy: actorUserId,
-    note: existing ? 'Direct salary structure update' : 'Initial salary structure assigned',
+    note: 'Initial salary structure assigned',
   });
 
   return toSalaryDto(doc);
