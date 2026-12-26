@@ -34,6 +34,7 @@ interface MonthlyReportResponse {
     totalLateDays: number;
   };
   report: MonthlyReportRow[];
+  pagination?: PaginationMeta;
 }
 
 interface DailyAttendanceItem {
@@ -63,7 +64,8 @@ interface PaginationMeta {
 type ActiveTab = 'MONTHLY' | 'DAILY';
 type OtFilter = 'ALL' | 'PENDING';
 
-const DAILY_PAGE_LIMIT = 2;
+const MONTHLY_PAGE_LIMIT = 20;
+const DAILY_PAGE_LIMIT = 20;
 
 const STATUS_BADGE: Record<DailyAttendanceItem['status'], string> = {
   PRESENT: 'bg-emerald-50 text-[#0E836C]',
@@ -92,8 +94,17 @@ export default function HrAttendancePage() {
   const [month, setMonth] = useState(getCurrentMonth);
 
   // Monthly report state
-  const [loadedMonth, setLoadedMonth] = useState<string | null>(null);
+  const [monthlySearchInput, setMonthlySearchInput] = useState('');
+  const [debouncedMonthlySearch, setDebouncedMonthlySearch] = useState('');
+  const [monthlyPage, setMonthlyPage] = useState(1);
+  const [loadedMonthlyKey, setLoadedMonthlyKey] = useState<string | null>(null);
   const [monthlyData, setMonthlyData] = useState<MonthlyReportResponse | null>(null);
+  const [monthlyPagination, setMonthlyPagination] = useState<PaginationMeta>({
+    page: 1,
+    limit: MONTHLY_PAGE_LIMIT,
+    total: 0,
+    totalPages: 1,
+  });
 
   // Daily logs server-side pagination + filter + debounced search state
   const [otFilter, setOtFilter] = useState<OtFilter>('ALL');
@@ -118,6 +129,15 @@ export default function HrAttendancePage() {
   const canApproveOvertime =
     session?.user.role === 'COMPANY_ADMIN' || session?.user.role === 'HR_MANAGER';
 
+  // 300ms debounce for Monthly Payroll Report search
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedMonthlySearch(monthlySearchInput.trim());
+      setMonthlyPage(1);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [monthlySearchInput]);
+
   // 300ms debounce so typing "Arun" fires 1 API call instead of 4
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -127,27 +147,47 @@ export default function HrAttendancePage() {
     return () => window.clearTimeout(timer);
   }, [searchInput]);
 
-  // Load Monthly Payroll Report whenever month changes
+  // Load Paginated & Filtered Monthly Payroll Report
+  const monthlyKey = `${month}|${monthlyPage}|${debouncedMonthlySearch}`;
+
   useEffect(() => {
     let active = true;
 
-    apiRequest<MonthlyReportResponse>(`/attendance/monthly-report?month=${month}`)
+    const params = new URLSearchParams({
+      month,
+      page: String(monthlyPage),
+      limit: String(MONTHLY_PAGE_LIMIT),
+    });
+    if (debouncedMonthlySearch) {
+      params.set('search', debouncedMonthlySearch);
+    }
+
+    apiRequest<MonthlyReportResponse>(`/attendance/monthly-report?${params.toString()}`)
       .then((reportRes) => {
         if (!active) return;
+        const list = Array.isArray(reportRes?.report) ? reportRes.report : [];
         setMonthlyData(reportRes);
+        setMonthlyPagination(
+          reportRes?.pagination ?? {
+            page: monthlyPage,
+            limit: MONTHLY_PAGE_LIMIT,
+            total: list.length,
+            totalPages: 1,
+          },
+        );
         setError(null);
-        setLoadedMonth(month);
+        setLoadedMonthlyKey(monthlyKey);
       })
       .catch((err) => {
         if (!active) return;
         setError(err instanceof Error ? err.message : 'Failed to load attendance report');
-        setLoadedMonth(month);
+        setLoadedMonthlyKey(monthlyKey);
       });
 
     return () => {
       active = false;
     };
-  }, [month]);
+  }, [month, monthlyPage, debouncedMonthlySearch, monthlyKey]);
 
   // Load Paginated & Filtered Daily Logs from Backend
   const dailyKey = `${month}|${dailyPage}|${otFilter}|${debouncedSearch}`;
@@ -196,7 +236,7 @@ export default function HrAttendancePage() {
     };
   }, [month, dailyPage, otFilter, debouncedSearch, dailyKey]);
 
-  const monthlyLoading = loadedMonth !== month;
+  const monthlyLoading = loadedMonthlyKey !== monthlyKey;
   const dailyLoading = loadedDailyKey !== dailyKey;
 
   const handleSyncToPayroll = async () => {
@@ -238,10 +278,21 @@ export default function HrAttendancePage() {
       if (otFilter === 'PENDING') {
         setPagination((prev) => ({ ...prev, total: Math.max(0, prev.total - 1) }));
       }
+      const monthlyParams = new URLSearchParams({
+        month,
+        page: String(monthlyPage),
+        limit: String(MONTHLY_PAGE_LIMIT),
+      });
+      if (debouncedMonthlySearch) {
+        monthlyParams.set('search', debouncedMonthlySearch);
+      }
       const refreshed = await apiRequest<MonthlyReportResponse>(
-        `/attendance/monthly-report?month=${month}`,
+        `/attendance/monthly-report?${monthlyParams.toString()}`,
       ).catch(() => null);
-      if (refreshed) setMonthlyData(refreshed);
+      if (refreshed) {
+        setMonthlyData(refreshed);
+        if (refreshed.pagination) setMonthlyPagination(refreshed.pagination);
+      }
 
       setSuccess(
         action === 'APPROVE'
@@ -257,6 +308,12 @@ export default function HrAttendancePage() {
 
   const rows = monthlyData?.report ?? [];
   const summary = monthlyData?.summary;
+  const monthlyStartItem =
+    monthlyPagination.total === 0 ? 0 : (monthlyPagination.page - 1) * monthlyPagination.limit + 1;
+  const monthlyEndItem = Math.min(
+    monthlyPagination.page * monthlyPagination.limit,
+    monthlyPagination.total,
+  );
   const startItem = pagination.total === 0 ? 0 : (pagination.page - 1) * pagination.limit + 1;
   const endItem = Math.min(pagination.page * pagination.limit, pagination.total);
 
@@ -278,6 +335,7 @@ export default function HrAttendancePage() {
             value={month}
             onChange={(e) => {
               setSuccess(null);
+              setMonthlyPage(1);
               setDailyPage(1);
               setMonth(e.target.value);
             }}
@@ -305,7 +363,7 @@ export default function HrAttendancePage() {
               : 'text-gray-600 hover:text-gray-900'
           }`}
         >
-          Monthly Payroll Report ({rows.length})
+          Monthly Payroll Report ({summary?.totalEmployees ?? monthlyPagination.total})
         </button>
         <button
           type="button"
@@ -375,13 +433,23 @@ export default function HrAttendancePage() {
           </div>
 
           <div className="rounded-2xl bg-white border border-gray-100 shadow-xs overflow-hidden">
-            <div className="px-5 py-4 border-b border-gray-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-              <h2 className="text-sm font-bold text-gray-900">
-                Payroll-Ready Monthly Summary ({month})
-              </h2>
-              <span className="text-[11px] text-gray-500">
-                Formula: <strong>Payable Days = Working Days − Unpaid Leave (LOP) − Absent</strong>
-              </span>
+            <div className="px-5 py-4 border-b border-gray-100 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-bold text-gray-900">
+                  Payroll-Ready Monthly Summary ({month})
+                </h2>
+                <span className="text-[11px] text-gray-500">
+                  Formula:{' '}
+                  <strong>Payable Days = Working Days − Unpaid Leave (LOP) − Absent</strong>
+                </span>
+              </div>
+              <input
+                type="text"
+                value={monthlySearchInput}
+                onChange={(e) => setMonthlySearchInput(e.target.value)}
+                placeholder="Search employee name, code, or dept..."
+                className="px-3 py-1.5 text-xs border border-gray-200 rounded-lg focus:outline-none focus:border-[#0E836C] w-full md:w-64"
+              />
             </div>
 
             {monthlyLoading ? (
@@ -390,84 +458,121 @@ export default function HrAttendancePage() {
               </p>
             ) : rows.length === 0 ? (
               <p className="p-10 text-center text-xs text-gray-500">
-                No active employees found for this company.
+                {debouncedMonthlySearch
+                  ? `No active employees matching "${debouncedMonthlySearch}".`
+                  : 'No active employees found for this company.'}
               </p>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="border-b border-gray-100 bg-[#F8FAFC] text-[11px] font-semibold uppercase tracking-wider text-gray-500">
-                      <th className="px-5 py-3">Employee</th>
-                      <th className="px-5 py-3">Working</th>
-                      <th className="px-5 py-3">Present</th>
-                      <th className="px-5 py-3">Paid Leave</th>
-                      <th className="px-5 py-3">Unpaid (LOP)</th>
-                      <th className="px-5 py-3">Payable Days</th>
-                      <th className="px-5 py-3">Late</th>
-                      <th className="px-5 py-3">Hours / OT</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-100 text-xs">
-                    {rows.map((row) => (
-                      <tr key={row.employeeId} className="hover:bg-gray-50/70">
-                        <td className="px-5 py-3.5">
-                          <p className="font-semibold text-gray-900">{row.employeeName}</p>
-                          <p className="text-[10px] text-gray-400">
-                            {row.employeeCode} · {row.department}
-                          </p>
-                        </td>
-                        <td className="px-5 py-3.5 font-semibold text-gray-700">
-                          {row.workingDays}d
-                        </td>
-                        <td className="px-5 py-3.5 font-semibold text-gray-900">
-                          {row.presentDays}d
-                        </td>
-                        <td className="px-5 py-3.5">
-                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-700">
-                            {row.paidLeaveDays}d
-                          </span>
-                        </td>
-                        <td className="px-5 py-3.5">
-                          {row.lopDays > 0 ? (
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-red-50 text-red-600">
-                              {row.lopDays}d LOP
-                            </span>
-                          ) : (
-                            <span className="text-gray-400">0d</span>
-                          )}
-                        </td>
-                        <td className="px-5 py-3.5 font-bold text-[#0E836C]">
-                          {row.payableDays} / {row.workingDays}
-                        </td>
-                        <td className="px-5 py-3.5">
-                          {row.lateDays > 0 ? (
-                            <span className="text-amber-700 font-semibold">
-                              {row.lateDays}d ({row.totalLateMinutes}m)
-                            </span>
-                          ) : (
-                            <span className="text-gray-400">On Time</span>
-                          )}
-                        </td>
-                        <td className="px-5 py-3.5 whitespace-nowrap">
-                          <span className="font-semibold text-gray-900">
-                            {row.totalWorkingHours}h
-                          </span>
-                          {row.totalOvertimeHours > 0 && (
-                            <span className="ml-1.5 text-[#0E836C] font-semibold">
-                              (+{row.totalOvertimeHours}h OT)
-                            </span>
-                          )}
-                          {(row.pendingOvertimeHours ?? 0) > 0 && (
-                            <span className="ml-1.5 text-amber-600 font-semibold text-[10px]">
-                              ({row.pendingOvertimeHours}h pending)
-                            </span>
-                          )}
-                        </td>
+              <>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-gray-100 bg-[#F8FAFC] text-[11px] font-semibold uppercase tracking-wider text-gray-500">
+                        <th className="px-5 py-3">Employee</th>
+                        <th className="px-5 py-3">Working</th>
+                        <th className="px-5 py-3">Present</th>
+                        <th className="px-5 py-3">Paid Leave</th>
+                        <th className="px-5 py-3">Unpaid (LOP)</th>
+                        <th className="px-5 py-3">Payable Days</th>
+                        <th className="px-5 py-3">Late</th>
+                        <th className="px-5 py-3">Hours / OT</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody className="divide-y divide-gray-100 text-xs">
+                      {rows.map((row) => (
+                        <tr key={row.employeeId} className="hover:bg-gray-50/70">
+                          <td className="px-5 py-3.5">
+                            <p className="font-semibold text-gray-900">{row.employeeName}</p>
+                            <p className="text-[10px] text-gray-400">
+                              {row.employeeCode} · {row.department}
+                            </p>
+                          </td>
+                          <td className="px-5 py-3.5 font-semibold text-gray-700">
+                            {row.workingDays}d
+                          </td>
+                          <td className="px-5 py-3.5 font-semibold text-gray-900">
+                            {row.presentDays}d
+                          </td>
+                          <td className="px-5 py-3.5">
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-700">
+                              {row.paidLeaveDays}d
+                            </span>
+                          </td>
+                          <td className="px-5 py-3.5">
+                            {row.lopDays > 0 ? (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-red-50 text-red-600">
+                                {row.lopDays}d LOP
+                              </span>
+                            ) : (
+                              <span className="text-gray-400">0d</span>
+                            )}
+                          </td>
+                          <td className="px-5 py-3.5 font-bold text-[#0E836C]">
+                            {row.payableDays} / {row.workingDays}
+                          </td>
+                          <td className="px-5 py-3.5">
+                            {row.lateDays > 0 ? (
+                              <span className="text-amber-700 font-semibold">
+                                {row.lateDays}d ({row.totalLateMinutes}m)
+                              </span>
+                            ) : (
+                              <span className="text-gray-400">On Time</span>
+                            )}
+                          </td>
+                          <td className="px-5 py-3.5 whitespace-nowrap">
+                            <span className="font-semibold text-gray-900">
+                              {row.totalWorkingHours}h
+                            </span>
+                            {row.totalOvertimeHours > 0 && (
+                              <span className="ml-1.5 text-[#0E836C] font-semibold">
+                                (+{row.totalOvertimeHours}h OT)
+                              </span>
+                            )}
+                            {(row.pendingOvertimeHours ?? 0) > 0 && (
+                              <span className="ml-1.5 text-amber-600 font-semibold text-[10px]">
+                                ({row.pendingOvertimeHours}h pending)
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Monthly Report Server-Side Pagination Controls */}
+                <div className="px-5 py-3.5 border-t border-gray-100 bg-[#F8FAFC] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs text-gray-600">
+                  <span>
+                    Showing{' '}
+                    <strong>
+                      {monthlyStartItem}–{monthlyEndItem}
+                    </strong>{' '}
+                    of <strong>{monthlyPagination.total}</strong> employees · Page{' '}
+                    <strong>{monthlyPagination.page}</strong> of{' '}
+                    <strong>{monthlyPagination.totalPages}</strong>
+                  </span>
+                  <div className="inline-flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={monthlyPagination.page <= 1}
+                      onClick={() => setMonthlyPage((p) => Math.max(1, p - 1))}
+                      className="px-3 py-1.5 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 disabled:opacity-50 font-semibold cursor-pointer"
+                    >
+                      ← Previous
+                    </button>
+                    <button
+                      type="button"
+                      disabled={monthlyPagination.page >= monthlyPagination.totalPages}
+                      onClick={() =>
+                        setMonthlyPage((p) => Math.min(monthlyPagination.totalPages, p + 1))
+                      }
+                      className="px-3 py-1.5 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 disabled:opacity-50 font-semibold cursor-pointer"
+                    >
+                      Next →
+                    </button>
+                  </div>
+                </div>
+              </>
             )}
           </div>
         </>

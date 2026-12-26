@@ -380,6 +380,7 @@ export interface MonthlyAttendanceReportDto {
     totalLateDays: number;
   };
   report: MonthlyAttendanceReportRow[];
+  pagination: DailyAttendancePagination;
 }
 
 function getCurrentMonthString(): string {
@@ -411,6 +412,7 @@ function roundTwo(value: number): number {
 export async function getMonthlyAttendanceReport(
   companyId: string,
   month?: string,
+  filters?: { search?: string; page?: number; limit?: number },
 ): Promise<MonthlyAttendanceReportDto> {
   const targetMonth = month || getCurrentMonthString();
   if (!/^\d{4}-\d{2}$/.test(targetMonth)) {
@@ -419,13 +421,84 @@ export async function getMonthlyAttendanceReport(
 
   const workingDays = countWeekdaysInMonth(targetMonth);
 
-  const [employees, records] = await Promise.all([
-    Employee.find({ companyId, status: 'ACTIVE' }).sort({ employeeCode: 1, name: 1 }),
-    DailyAttendance.find({
-      companyId,
-      date: { $regex: `^${targetMonth}-` },
-    }),
+  const empQuery: Record<string, unknown> = { companyId, status: 'ACTIVE' };
+  if (filters?.search && filters.search.trim().length > 0) {
+    const escaped = filters.search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const regex = new RegExp(escaped, 'i');
+    empQuery.$or = [{ name: regex }, { employeeCode: regex }, { department: regex }];
+  }
+
+  const usePagination = typeof filters?.limit === 'number' && filters.limit > 0;
+  const page = filters?.page ?? 1;
+  const limit = usePagination ? Math.min(100, filters.limit as number) : 0;
+
+  const empFind = Employee.find(empQuery).sort({ employeeCode: 1, name: 1 });
+  if (usePagination) {
+    empFind.skip((page - 1) * limit).limit(limit);
+  }
+
+  const [employees, filteredTotal, totalActiveEmployees, summaryAgg] = await Promise.all([
+    empFind,
+    Employee.countDocuments(empQuery),
+    Employee.countDocuments({ companyId, status: 'ACTIVE' }),
+    DailyAttendance.aggregate<{
+      totalPresentDays: number;
+      totalPaidLeaveDays: number;
+      totalUnpaidLeaveDays: number;
+      totalOvertimeHours: number;
+      totalLateDays: number;
+    }>([
+      {
+        $match: {
+          companyId,
+          date: { $regex: `^${targetMonth}-` },
+        },
+      },
+      {
+        $group: {
+          _id: null,
+          totalPresentDays: {
+            $sum: {
+              $switch: {
+                branches: [
+                  { case: { $eq: ['$status', 'PRESENT'] }, then: 1 },
+                  { case: { $eq: ['$status', 'HALF_DAY'] }, then: 0.5 },
+                ],
+                default: 0,
+              },
+            },
+          },
+          totalPaidLeaveDays: {
+            $sum: { $cond: [{ $eq: ['$status', 'ON_LEAVE'] }, 1, 0] },
+          },
+          totalUnpaidLeaveDays: {
+            $sum: { $cond: [{ $eq: ['$status', 'UNPAID_LEAVE'] }, 1, 0] },
+          },
+          totalOvertimeHours: {
+            $sum: {
+              $cond: [
+                { $eq: ['$overtimeStatus', 'APPROVED'] },
+                { $ifNull: ['$overtimeHours', 0] },
+                0,
+              ],
+            },
+          },
+          totalLateDays: {
+            $sum: { $cond: [{ $eq: ['$isLate', true] }, 1, 0] },
+          },
+        },
+      },
+    ]),
   ]);
+
+  const records =
+    employees.length > 0
+      ? await DailyAttendance.find({
+          companyId,
+          employeeId: { $in: employees.map((e) => e._id) },
+          date: { $regex: `^${targetMonth}-` },
+        })
+      : [];
 
   const recordsByEmployee = new Map<string, DailyAttendanceDocument[]>();
   for (const rec of records) {
@@ -434,12 +507,6 @@ export async function getMonthlyAttendanceReport(
     list.push(rec);
     recordsByEmployee.set(empKey, list);
   }
-
-  let totalPresentDays = 0;
-  let totalPaidLeaveDays = 0;
-  let totalUnpaidLeaveDays = 0;
-  let totalOvertimeHours = 0;
-  let totalLateDays = 0;
 
   const report: MonthlyAttendanceReportRow[] = employees.map((emp) => {
     const empId = String(emp._id);
@@ -477,12 +544,6 @@ export async function getMonthlyAttendanceReport(
     const lopDays = unpaidLeaveDays + absentDays;
     const payableDays = Math.max(0, workingDays - lopDays);
 
-    totalPresentDays += presentDays;
-    totalPaidLeaveDays += paidLeaveDays;
-    totalUnpaidLeaveDays += unpaidLeaveDays;
-    totalOvertimeHours += overtimeHours;
-    totalLateDays += lateDays;
-
     return {
       employeeId: empId,
       employeeName: emp.name,
@@ -504,18 +565,27 @@ export async function getMonthlyAttendanceReport(
     };
   });
 
+  const agg = summaryAgg[0];
+  const effectiveLimit = usePagination ? limit : Math.max(1, filteredTotal);
+
   return {
     month: targetMonth,
     workingDays,
     summary: {
-      totalEmployees: employees.length,
-      totalPresentDays: roundTwo(totalPresentDays),
-      totalPaidLeaveDays,
-      totalUnpaidLeaveDays,
-      totalOvertimeHours: roundTwo(totalOvertimeHours),
-      totalLateDays,
+      totalEmployees: totalActiveEmployees,
+      totalPresentDays: roundTwo(agg?.totalPresentDays ?? 0),
+      totalPaidLeaveDays: agg?.totalPaidLeaveDays ?? 0,
+      totalUnpaidLeaveDays: agg?.totalUnpaidLeaveDays ?? 0,
+      totalOvertimeHours: roundTwo(agg?.totalOvertimeHours ?? 0),
+      totalLateDays: agg?.totalLateDays ?? 0,
     },
     report,
+    pagination: {
+      page: usePagination ? page : 1,
+      limit: effectiveLimit,
+      total: filteredTotal,
+      totalPages: Math.max(1, Math.ceil(filteredTotal / effectiveLimit)),
+    },
   };
 }
 
@@ -525,22 +595,26 @@ export async function syncMonthlyAttendanceToPayroll(
 ): Promise<{ month: string; syncedCount: number; report: MonthlyAttendanceReportRow[] }> {
   const reportData = await getMonthlyAttendanceReport(companyId, month);
 
-  for (const row of reportData.report) {
-    await Attendance.findOneAndUpdate(
-      {
+  const ops = reportData.report.map((row) => ({
+    updateOne: {
+      filter: {
         companyId,
         employeeId: new mongoose.Types.ObjectId(row.employeeId),
         month: reportData.month,
       },
-      {
+      update: {
         $set: {
           workingDays: row.workingDays,
           presentDays: row.payableDays,
           overtimeHours: row.totalOvertimeHours,
         },
       },
-      { upsert: true, new: true },
-    );
+      upsert: true,
+    },
+  }));
+
+  if (ops.length > 0) {
+    await Attendance.bulkWrite(ops);
   }
 
   return {

@@ -86,7 +86,17 @@ export async function getMonthlyAttendanceReportHandler(
     if (!req.user) throw new UnauthorizedError();
 
     const month = typeof req.query.month === 'string' ? req.query.month : undefined;
-    const report = await getMonthlyAttendanceReport(req.user.companyId, month);
+    const search = typeof req.query.search === 'string' ? req.query.search : undefined;
+    const rawPage = typeof req.query.page === 'string' ? Number(req.query.page) : undefined;
+    const rawLimit = typeof req.query.limit === 'string' ? Number(req.query.limit) : undefined;
+    const page = rawPage && Number.isInteger(rawPage) && rawPage > 0 ? rawPage : undefined;
+    const limit = rawLimit && Number.isInteger(rawLimit) && rawLimit > 0 ? rawLimit : undefined;
+
+    const report = await getMonthlyAttendanceReport(req.user.companyId, month, {
+      search,
+      page,
+      limit,
+    });
     res.status(200).json(report);
   } catch (err) {
     next(err);
