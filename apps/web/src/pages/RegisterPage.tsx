@@ -5,6 +5,7 @@ import { getRoleHomePath, saveStoredSession, type AuthSession } from '../lib/aut
 import { PasswordInput } from '../components/PasswordInput';
 const RESEND_COOLDOWN_SECONDS = 30;
 
+// converts remaining seconds to mm:ss for the otp badge
 function formatCountdown(totalSeconds: number): string {
   const minutes = Math.floor(totalSeconds / 60);
   const seconds = totalSeconds % 60;
@@ -43,6 +44,7 @@ export default function RegisterCompany() {
   const [secondsLeft, setSecondsLeft] = useState(0);
   const [resendCooldown, setResendCooldown] = useState(0);
 
+  // runs the 1-second otp expiry and resend cooldown timer while on step 2
   useEffect(() => {
     if (!pendingEmail) return undefined;
 
@@ -54,6 +56,7 @@ export default function RegisterCompany() {
     return () => window.clearInterval(timer);
   }, [pendingEmail]);
 
+  // keeps form state synced for text, select, and checkbox inputs
   const handleChange = (e: ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const { name, value, type } = e.target;
     setFormData((prev) => ({
@@ -62,6 +65,7 @@ export default function RegisterCompany() {
     }));
   };
 
+  // POST /auth/register -> creates company/admin and sends verification otp
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -97,6 +101,7 @@ export default function RegisterCompany() {
     }
   };
 
+  // POST /auth/verify-otp -> activates account, saves session, enters portal
   const handleVerifyOtp = async (e: FormEvent) => {
     e.preventDefault();
     if (!pendingEmail || secondsLeft <= 0) return;
@@ -117,6 +122,7 @@ export default function RegisterCompany() {
     }
   };
 
+  // POST /auth/resend-otp -> generates a fresh otp and resets timers
   const handleResendOtp = async () => {
     if (!pendingEmail) return;
     setError(null);

@@ -43,6 +43,7 @@ interface SalaryHistoryModalProps {
 
 type ModalTab = 'HISTORY' | 'AUDIT';
 
+// formats currency values as rounded INR
 function formatINR(amount: number): string {
   return new Intl.NumberFormat('en-IN', {
     style: 'currency',
@@ -51,6 +52,7 @@ function formatINR(amount: number): string {
   }).format(amount);
 }
 
+// formats iso timestamps into readable local date/time
 function formatDateTime(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
@@ -75,6 +77,7 @@ export default function SalaryHistoryModal({ employee, onClose }: SalaryHistoryM
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  // GET /salary-structures/:employeeId -> returns current salary, ledger history, and revisions
   useEffect(() => {
     let active = true;
 

@@ -8,6 +8,7 @@ interface SalaryStructureSummary {
   netSalary: number;
 }
 
+// formats numbers as INR without decimal paise
 function formatINR(amount: number): string {
   return new Intl.NumberFormat('en-IN', {
     style: 'currency',
@@ -22,6 +23,7 @@ export default function FinanceDashboardPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  // loads revision requests and salary totals together from payroll-service
   useEffect(() => {
     let active = true;
 

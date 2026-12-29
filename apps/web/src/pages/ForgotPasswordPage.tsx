@@ -5,6 +5,7 @@ import { PasswordInput } from '../components/PasswordInput';
 
 const RESEND_COOLDOWN_SECONDS = 30;
 
+// formats remaining otp time as mm:ss
 function formatCountdown(totalSeconds: number): string {
   const minutes = Math.floor(totalSeconds / 60);
   const seconds = totalSeconds % 60;
@@ -23,6 +24,7 @@ export default function ForgotPasswordPage() {
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  // ticks otp expiry and resend cooldown while on the reset step
   useEffect(() => {
     if (step !== 'reset') return undefined;
 
@@ -34,6 +36,7 @@ export default function ForgotPasswordPage() {
     return () => window.clearInterval(timer);
   }, [step]);
 
+  // POST /auth/forgot-password -> also reused by the resend button
   const handleRequestOtp = async (e?: FormEvent) => {
     e?.preventDefault();
     setError(null);
@@ -60,6 +63,7 @@ export default function ForgotPasswordPage() {
     }
   };
 
+  // POST /auth/reset-password -> verifies otp and replaces the password
   const handleResetPassword = async (e: FormEvent) => {
     e.preventDefault();
     if (secondsLeft <= 0) return;

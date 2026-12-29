@@ -40,6 +40,7 @@ export default function EmployeeDashboardPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  // GET /employees/me -> loads the logged-in employee's linked profile
   useEffect(() => {
     let active = true;
 

@@ -32,6 +32,7 @@ const STATUS_BADGE: Record<DailyAttendanceItem['status'], string> = {
   ABSENT: 'bg-gray-100 text-gray-600',
 };
 
+// returns current month as YYYY-MM for the month input
 function getCurrentMonth(): string {
   const now = new Date();
   const y = now.getFullYear();
@@ -39,6 +40,7 @@ function getCurrentMonth(): string {
   return `${y}-${m}`;
 }
 
+// formats iso timestamp as local hh:mm am/pm
 function formatTime(iso?: string): string {
   if (!iso) return '—';
   const d = new Date(iso);
@@ -57,13 +59,13 @@ export default function EmployeeAttendancePage() {
   const [checkOutNote, setCheckOutNote] = useState('');
   const [clock, setClock] = useState(() => new Date());
 
-  // Live clock updating every second
+  // ticks live clock every second
   useEffect(() => {
     const timer = window.setInterval(() => setClock(new Date()), 1000);
     return () => window.clearInterval(timer);
   }, []);
 
-  // Load daily attendance records whenever selected month changes
+  // GET /attendance/daily?month=... -> reloads log whenever month changes
   useEffect(() => {
     let active = true;
 
@@ -88,6 +90,7 @@ export default function EmployeeAttendancePage() {
 
   const loading = loadedMonth !== month;
 
+  // POST /attendance/check-in -> server records timestamp and calculates late minutes
   const handleCheckIn = async () => {
     setSubmitting(true);
     setError(null);
@@ -112,6 +115,7 @@ export default function EmployeeAttendancePage() {
     }
   };
 
+  // POST /attendance/check-out -> sends optional note; overtime stays pending for HR
   const handleCheckOut = async () => {
     setSubmitting(true);
     setError(null);

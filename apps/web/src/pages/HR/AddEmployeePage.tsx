@@ -58,7 +58,7 @@ export default function AddEmployeePage() {
   const [error, setError] = useState<string | null>(null);
   const [createdResult, setCreatedResult] = useState<CreateEmployeeResponse | null>(null);
 
-  // Departments-ഉം Active Employees-ഉം dropdown-ലേക്ക് ഒരുമിച്ച് load ചെയ്യുന്നു
+  // loads departments, designations, and active managers for the form dropdowns
   useEffect(() => {
     let active = true;
 
@@ -94,6 +94,7 @@ export default function AddEmployeePage() {
     };
   }, []);
 
+  // POST /employees -> creates employee profile and optionally triggers identity invite
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -118,7 +119,7 @@ export default function AddEmployeePage() {
       });
 
       setCreatedResult(res);
-      // പുതിയ employee-യെ അടുത്ത employee-യുടെ Reporting Manager dropdown-ൽ ഉടൻ ചേർക്കുന്നു!
+      // add the newly created employee so they can be picked as a manager right away
       setManagers((prev) => [
         {
           id: res.employee.id,
@@ -130,7 +131,7 @@ export default function AddEmployeePage() {
         ...prev,
       ]);
 
-      // Form reset (അടുത്ത employee-യെ വേഗം add ചെയ്യാൻ!)
+      // clear fields for quick back-to-back onboarding
       setName('');
       setEmail('');
       setPhone('');

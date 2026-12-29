@@ -51,7 +51,7 @@ export default function EditEmployeePage() {
   const [loadedId, setLoadedId] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  // Form fields (പഴയ details pre-fill ആകും)
+  // pre-filled form fields once the employee profile loads
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
@@ -68,7 +68,7 @@ export default function EditEmployeePage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // 1. Employee details + Departments + Active Managers ഒരുമിച്ച് load ചെയ്യുന്നു
+  // loads employee profile plus dropdown options together
   useEffect(() => {
     if (!id) return undefined;
     let active = true;
@@ -88,7 +88,7 @@ export default function EditEmployeePage() {
 
         setDepartments(deptList);
         setDesignations(desigList);
-        // സ്വന്തം പേരും (e.id !== id) INACTIVE ആയവരെയും manager list-ൽ നിന്ന് ഒഴിവാക്കുന്നു
+        // exclude the employee themselves and inactive staff from manager options
         setManagers(empList.filter((e) => e.id !== id && e.status !== 'INACTIVE'));
 
         setEmployeeCode(emp.employeeCode);
@@ -103,7 +103,7 @@ export default function EditEmployeePage() {
           '';
         setDesignationId(matchedDesig);
 
-        // departmentId ഇല്ലെങ്കിൽ പേര് വെച്ച് match ചെയ്യുന്ന department കണ്ടെത്തുന്നു
+        // fall back to matching department by name for older records missing departmentId
         const matchedDept =
           emp.departmentId ||
           deptList.find((d) => d.name.toLowerCase() === emp.department.toLowerCase())?.id ||
@@ -127,7 +127,7 @@ export default function EditEmployeePage() {
     };
   }, [id]);
 
-  // 2. "Save Changes" ക്ലിക്ക് ചെയ്യുമ്പോൾ PATCH /api/employees/:id അയയ്ക്കുന്നു
+  // PATCH /employees/:id -> saves edits and returns to the profile page
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!id) return;

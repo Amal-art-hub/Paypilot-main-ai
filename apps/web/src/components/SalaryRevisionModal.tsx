@@ -42,6 +42,7 @@ interface SalaryRevisionModalProps {
   onCreated: (revision: SalaryRevisionItem) => void;
 }
 
+// formats currency values as rounded INR
 function formatINR(amount: number): string {
   return new Intl.NumberFormat('en-IN', {
     style: 'currency',
@@ -65,7 +66,7 @@ export default function SalaryRevisionModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Live Proposed Salary & Previous vs Proposed Comparison calculation
+  // live preview numbers comparing current vs proposed salary
   const numBasic = Number(basic) || 0;
   const numHra = Number(hra) || 0;
   const numAllowances = Number(allowances) || 0;
@@ -77,6 +78,7 @@ export default function SalaryRevisionModal({
   const pctChange =
     currentSalary.netSalary > 0 ? ((netDiff / currentSalary.netSalary) * 100).toFixed(1) : '0.0';
 
+  // POST /salary-revisions -> submits a pending request for finance approval
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
 

@@ -34,6 +34,7 @@ interface LeaveRequestItem {
 type ActiveTab = 'REQUESTS' | 'CATEGORIES';
 type StatusFilter = 'PENDING' | 'ALL' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
 type ReviewAction = 'APPROVE' | 'REJECT';
+const PAGE_LIMIT = 20;
 
 const STATUS_BADGE: Record<LeaveRequestItem['status'], string> = {
   PENDING: 'bg-amber-50 text-amber-700',
@@ -45,6 +46,8 @@ const STATUS_BADGE: Record<LeaveRequestItem['status'], string> = {
 export default function HrLeavesPage() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('REQUESTS');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('PENDING');
+  const [requestSearch, setRequestSearch] = useState('');
+  const [requestPage, setRequestPage] = useState(1);
 
   const [leaveTypes, setLeaveTypes] = useState<LeaveTypeItem[]>([]);
   const [requests, setRequests] = useState<LeaveRequestItem[]>([]);
@@ -76,6 +79,7 @@ export default function HrLeavesPage() {
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
+  // loads leave categories and all company leave requests together
   useEffect(() => {
     let active = true;
 
@@ -101,6 +105,7 @@ export default function HrLeavesPage() {
   }, []);
 
   // --- Approve / Reject Handlers ---
+  // opens the approve/reject dialog with a fresh note input
   const openReviewModal = (req: LeaveRequestItem, action: ReviewAction) => {
     setReviewTarget(req);
     setReviewAction(action);
@@ -108,6 +113,7 @@ export default function HrLeavesPage() {
     setReviewError(null);
   };
 
+  // PATCH /leaves/:id/approve or /reject (approve also syncs DailyAttendance on the backend)
   const handleSubmitReview = async (e: FormEvent) => {
     e.preventDefault();
     if (!reviewTarget) return;
@@ -159,6 +165,7 @@ export default function HrLeavesPage() {
   };
 
   // --- Leave Category Handlers ---
+  // resets modal fields for adding a new leave category
   const openCreateModal = () => {
     setEditingType(null);
     setName('');
@@ -170,6 +177,7 @@ export default function HrLeavesPage() {
     setModalOpen(true);
   };
 
+  // pre-fills modal fields with the selected leave category
   const openEditModal = (item: LeaveTypeItem) => {
     setEditingType(item);
     setName(item.name);
@@ -181,6 +189,7 @@ export default function HrLeavesPage() {
     setModalOpen(true);
   };
 
+  // POST /leaves/types/seed-defaults -> adds missing default categories idempotently
   const handleSeedDefaults = async () => {
     setSeeding(true);
     setError(null);
@@ -203,6 +212,7 @@ export default function HrLeavesPage() {
     }
   };
 
+  // PATCH /leaves/types/:id when editing, POST /leaves/types when creating
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
     setSaving(true);
@@ -246,6 +256,7 @@ export default function HrLeavesPage() {
     }
   };
 
+  // DELETE /leaves/types/:id -> removes unused leave category
   const handleConfirmDelete = async () => {
     if (!deleteTarget) return;
     setDeleting(true);
@@ -268,8 +279,23 @@ export default function HrLeavesPage() {
 
   const pendingCount = requests.filter((r) => r.status === 'PENDING').length;
   const approvedCount = requests.filter((r) => r.status === 'APPROVED').length;
-  const filteredRequests =
-    statusFilter === 'ALL' ? requests : requests.filter((r) => r.status === statusFilter);
+  // filters leave requests by status pill and search term, then slices 20 rows per page
+  const requestQuery = requestSearch.trim().toLowerCase();
+  const filteredRequests = requests.filter((r) => {
+    if (statusFilter !== 'ALL' && r.status !== statusFilter) return false;
+    if (!requestQuery) return true;
+    return (
+      (r.employeeName?.toLowerCase().includes(requestQuery) ?? false) ||
+      (r.employeeCode?.toLowerCase().includes(requestQuery) ?? false) ||
+      r.leaveTypeName.toLowerCase().includes(requestQuery) ||
+      r.leaveTypeCode.toLowerCase().includes(requestQuery) ||
+      r.reason.toLowerCase().includes(requestQuery)
+    );
+  });
+  const requestTotalPages = Math.max(1, Math.ceil(filteredRequests.length / PAGE_LIMIT));
+  const safeRequestPage = Math.min(requestPage, requestTotalPages);
+  const requestStartIdx = (safeRequestPage - 1) * PAGE_LIMIT;
+  const paginatedRequests = filteredRequests.slice(requestStartIdx, requestStartIdx + PAGE_LIMIT);
 
   const paidCount = leaveTypes.filter((t) => t.isPaid).length;
   const unpaidCount = leaveTypes.length - paidCount;
@@ -384,15 +410,42 @@ export default function HrLeavesPage() {
           </div>
 
           <div className="rounded-2xl bg-white border border-gray-100 shadow-xs overflow-hidden">
-            <div className="px-5 py-4 border-b border-gray-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-              <h2 className="text-sm font-bold text-gray-900">Employee Leave Requests</h2>
+            <div className="px-5 py-4 border-b border-gray-100 flex flex-wrap items-center justify-between gap-3">
+              <div className="relative w-full sm:w-72">
+                <input
+                  type="text"
+                  value={requestSearch}
+                  onChange={(e) => {
+                    setRequestSearch(e.target.value);
+                    setRequestPage(1);
+                  }}
+                  placeholder="Search by employee, leave type, or reason..."
+                  className="w-full px-3.5 py-2 pr-8 text-xs border border-gray-200 rounded-lg bg-white text-gray-700 focus:outline-none focus:border-[#0E836C]"
+                />
+                {requestSearch && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRequestSearch('');
+                      setRequestPage(1);
+                    }}
+                    aria-label="Clear search"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 text-xs cursor-pointer"
+                  >
+                    ✕
+                  </button>
+                )}
+              </div>
               <div className="flex flex-wrap gap-1.5">
                 {(['PENDING', 'ALL', 'APPROVED', 'REJECTED', 'CANCELLED'] as StatusFilter[]).map(
                   (st) => (
                     <button
                       key={st}
                       type="button"
-                      onClick={() => setStatusFilter(st)}
+                      onClick={() => {
+                        setStatusFilter(st);
+                        setRequestPage(1);
+                      }}
                       className={`px-3 py-1 rounded-lg text-[11px] font-semibold cursor-pointer transition ${
                         statusFilter === st
                           ? 'bg-[#0E836C] text-white'
@@ -410,100 +463,131 @@ export default function HrLeavesPage() {
               <p className="p-8 text-center text-xs text-gray-400">Loading leave requests...</p>
             ) : filteredRequests.length === 0 ? (
               <p className="p-10 text-center text-xs text-gray-500">
-                No {statusFilter === 'ALL' ? '' : statusFilter.toLowerCase()} leave requests found.
+                No {statusFilter === 'ALL' ? '' : statusFilter.toLowerCase()} leave requests found
+                {requestSearch.trim() ? ' matching your search.' : '.'}
               </p>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="border-b border-gray-100 bg-[#F8FAFC] text-[11px] font-semibold uppercase tracking-wider text-gray-500">
-                      <th className="px-5 py-3">Employee</th>
-                      <th className="px-5 py-3">Leave Type</th>
-                      <th className="px-5 py-3">Dates</th>
-                      <th className="px-5 py-3">Days</th>
-                      <th className="px-5 py-3">Reason</th>
-                      <th className="px-5 py-3">HR Note</th>
-                      <th className="px-5 py-3">Status</th>
-                      <th className="px-5 py-3 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-100 text-xs">
-                    {filteredRequests.map((req) => (
-                      <tr key={req.id} className="hover:bg-gray-50/70">
-                        <td className="px-5 py-3.5">
-                          <p className="font-semibold text-gray-900">{req.employeeName || '—'}</p>
-                          <p className="text-[10px] font-mono text-gray-400">
-                            {req.employeeCode || ''}
-                          </p>
-                        </td>
-                        <td className="px-5 py-3.5">
-                          <p className="font-semibold text-gray-900">{req.leaveTypeName}</p>
-                          <p
-                            className={`text-[10px] font-medium ${
-                              req.isPaid ? 'text-[#0E836C]' : 'text-red-600'
-                            }`}
-                          >
-                            {req.isPaid ? 'Paid' : 'Unpaid (LOP)'}
-                          </p>
-                        </td>
-                        <td className="px-5 py-3.5 text-gray-700 whitespace-nowrap">
-                          {req.startDate === req.endDate
-                            ? req.startDate
-                            : `${req.startDate} ➔ ${req.endDate}`}
-                        </td>
-                        <td className="px-5 py-3.5 font-bold text-gray-900">{req.totalDays}d</td>
-                        <td className="px-5 py-3.5 text-gray-600 max-w-xs truncate">
-                          {req.reason}
-                        </td>
-                        <td className="px-5 py-3.5 max-w-xs">
-                          {req.reviewerComment ? (
-                            <span
-                              className={
-                                req.status === 'REJECTED'
-                                  ? 'text-red-600 font-medium'
-                                  : 'text-gray-600'
-                              }
-                            >
-                              {req.reviewerComment}
-                            </span>
-                          ) : (
-                            <span className="text-gray-400">—</span>
-                          )}
-                        </td>
-                        <td className="px-5 py-3.5">
-                          <span
-                            className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${STATUS_BADGE[req.status]}`}
-                          >
-                            {req.status}
-                          </span>
-                        </td>
-                        <td className="px-5 py-3.5 text-right">
-                          {req.status === 'PENDING' ? (
-                            <div className="inline-flex items-center gap-2">
-                              <button
-                                type="button"
-                                onClick={() => openReviewModal(req, 'APPROVE')}
-                                className="px-3 py-1.5 rounded-lg bg-[#0E836C] hover:bg-[#0B6B58] text-white text-xs font-semibold cursor-pointer transition"
-                              >
-                                Approve
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => openReviewModal(req, 'REJECT')}
-                                className="px-3 py-1.5 rounded-lg border border-red-200 text-red-600 hover:bg-red-50 text-xs font-semibold cursor-pointer transition"
-                              >
-                                Reject
-                              </button>
-                            </div>
-                          ) : (
-                            <span className="text-gray-400">—</span>
-                          )}
-                        </td>
+              <>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-gray-100 bg-[#F8FAFC] text-[11px] font-semibold uppercase tracking-wider text-gray-500">
+                        <th className="px-5 py-3">Employee</th>
+                        <th className="px-5 py-3">Leave Type</th>
+                        <th className="px-5 py-3">Dates</th>
+                        <th className="px-5 py-3">Days</th>
+                        <th className="px-5 py-3">Reason</th>
+                        <th className="px-5 py-3">HR Note</th>
+                        <th className="px-5 py-3">Status</th>
+                        <th className="px-5 py-3 text-right">Actions</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody className="divide-y divide-gray-100 text-xs">
+                      {paginatedRequests.map((req) => (
+                        <tr key={req.id} className="hover:bg-gray-50/70">
+                          <td className="px-5 py-3.5">
+                            <p className="font-semibold text-gray-900">{req.employeeName || '—'}</p>
+                            <p className="text-[10px] font-mono text-gray-400">
+                              {req.employeeCode || ''}
+                            </p>
+                          </td>
+                          <td className="px-5 py-3.5">
+                            <p className="font-semibold text-gray-900">{req.leaveTypeName}</p>
+                            <p
+                              className={`text-[10px] font-medium ${
+                                req.isPaid ? 'text-[#0E836C]' : 'text-red-600'
+                              }`}
+                            >
+                              {req.isPaid ? 'Paid' : 'Unpaid (LOP)'}
+                            </p>
+                          </td>
+                          <td className="px-5 py-3.5 text-gray-700 whitespace-nowrap">
+                            {req.startDate === req.endDate
+                              ? req.startDate
+                              : `${req.startDate} ➔ ${req.endDate}`}
+                          </td>
+                          <td className="px-5 py-3.5 font-bold text-gray-900">{req.totalDays}d</td>
+                          <td className="px-5 py-3.5 text-gray-600 max-w-xs truncate">
+                            {req.reason}
+                          </td>
+                          <td className="px-5 py-3.5 max-w-xs">
+                            {req.reviewerComment ? (
+                              <span
+                                className={
+                                  req.status === 'REJECTED'
+                                    ? 'text-red-600 font-medium'
+                                    : 'text-gray-600'
+                                }
+                              >
+                                {req.reviewerComment}
+                              </span>
+                            ) : (
+                              <span className="text-gray-400">—</span>
+                            )}
+                          </td>
+                          <td className="px-5 py-3.5">
+                            <span
+                              className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${STATUS_BADGE[req.status]}`}
+                            >
+                              {req.status}
+                            </span>
+                          </td>
+                          <td className="px-5 py-3.5 text-right">
+                            {req.status === 'PENDING' ? (
+                              <div className="inline-flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => openReviewModal(req, 'APPROVE')}
+                                  className="px-3 py-1.5 rounded-lg bg-[#0E836C] hover:bg-[#0B6B58] text-white text-xs font-semibold cursor-pointer transition"
+                                >
+                                  Approve
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => openReviewModal(req, 'REJECT')}
+                                  className="px-3 py-1.5 rounded-lg border border-red-200 text-red-600 hover:bg-red-50 text-xs font-semibold cursor-pointer transition"
+                                >
+                                  Reject
+                                </button>
+                              </div>
+                            ) : (
+                              <span className="text-gray-400">—</span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="border-t border-gray-100 px-5 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-gray-500">
+                  <span>
+                    Showing {requestStartIdx + 1}–
+                    {Math.min(requestStartIdx + PAGE_LIMIT, filteredRequests.length)} of{' '}
+                    {filteredRequests.length} requests
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={safeRequestPage <= 1}
+                      onClick={() => setRequestPage((p) => Math.max(1, p - 1))}
+                      className="px-3 py-1.5 rounded-lg border border-gray-200 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                    >
+                      Prev
+                    </button>
+                    <span className="font-semibold text-gray-700">
+                      Page {safeRequestPage} of {requestTotalPages}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={safeRequestPage >= requestTotalPages}
+                      onClick={() => setRequestPage((p) => Math.min(requestTotalPages, p + 1))}
+                      className="px-3 py-1.5 rounded-lg border border-gray-200 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                    >
+                      Next
+                    </button>
+                  </div>
+                </div>
+              </>
             )}
           </div>
         </>

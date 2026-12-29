@@ -31,6 +31,7 @@ type SalaryFilter = 'ALL' | 'ASSIGNED' | 'UNASSIGNED';
 type RevisionFilter = 'ALL' | 'PENDING' | 'APPROVED' | 'REJECTED';
 const PAGE_LIMIT = 20;
 
+// formats currency values as rounded INR
 function formatINR(amount: number): string {
   return new Intl.NumberFormat('en-IN', {
     style: 'currency',
@@ -66,7 +67,7 @@ export default function SalariesPage() {
   const [saving, setSaving] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
 
-  // 1. Workforce Service-ൽ നിന്ന് Employees-ഉം, Payroll Service-ൽ നിന്ന് Salaries-ഉം ഒരുമിച്ച് എടുക്കുന്നു
+  // loads employees (workforce-service) plus salaries and revisions (payroll-service)
   useEffect(() => {
     let active = true;
 
@@ -93,7 +94,7 @@ export default function SalariesPage() {
     };
   }, []);
 
-  // ഓരോ employeeId-യുടെയും salary വേഗത്തിൽ കണ്ടുപിടിക്കാൻ ഒരു Map ഉണ്ടാക്കുന്നു
+  // lookup maps so table rows don't linearly scan arrays
   const salaryByEmployeeId = useMemo(
     () => new Map(salaries.map((s) => [s.employeeId, s])),
     [salaries],
@@ -106,6 +107,7 @@ export default function SalariesPage() {
     [revisions],
   );
 
+  // resets modal form for assigning an employee's initial salary
   const openAssignModal = (emp: EmployeeItem) => {
     setSelectedEmp(emp);
     setBasic('');
@@ -116,7 +118,7 @@ export default function SalariesPage() {
     setModalError(null);
   };
 
-  // Live Gross & Net calculation (HR ടൈപ്പ് ചെയ്യുമ്പോൾ തന്നെ കാണിക്കും!)
+  // live gross/net preview as HR types
   const numBasic = Number(basic) || 0;
   const numHra = Number(hra) || 0;
   const numAllowances = Number(allowances) || 0;
@@ -124,6 +126,7 @@ export default function SalariesPage() {
   const previewGross = numBasic + numHra + numAllowances;
   const previewNet = previewGross - numDeductions;
 
+  // POST /salary-structures -> saves initial salary (backend returns 409 if already assigned)
   const handleSaveSalary = async (e: FormEvent) => {
     e.preventDefault();
     if (!selectedEmp) return;
@@ -172,6 +175,7 @@ export default function SalariesPage() {
   const totalMonthlyNet = salaries.reduce((sum, s) => sum + s.netSalary, 0);
   const pendingRevisionsCount = revisions.filter((r) => r.status === 'PENDING').length;
 
+  // client-side search, filter, and 20-row slice for the employee salaries tab
   const filteredEmployees = useMemo(() => {
     const q = salarySearch.trim().toLowerCase();
     return employees.filter((emp) => {
@@ -193,6 +197,7 @@ export default function SalariesPage() {
   const salaryStartIdx = (safeSalaryPage - 1) * PAGE_LIMIT;
   const paginatedEmployees = filteredEmployees.slice(salaryStartIdx, salaryStartIdx + PAGE_LIMIT);
 
+  // client-side search, status filter, and 20-row slice for the revisions tab
   const filteredRevisions = useMemo(() => {
     const q = revisionSearch.trim().toLowerCase();
     return revisions.filter((rev) => {

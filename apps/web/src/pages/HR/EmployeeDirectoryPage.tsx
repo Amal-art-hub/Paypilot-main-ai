@@ -33,6 +33,9 @@ const TYPE_LABEL: Record<EmployeeItem['employmentType'], string> = {
   INTERN: 'Intern',
 };
 
+const PAGE_LIMIT = 20;
+
+// picks up to two initials for the row avatar
 function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return 'EM';
@@ -49,11 +52,13 @@ export default function EmployeeDirectoryPage() {
   const [search, setSearch] = useState('');
   const [departmentId, setDepartmentId] = useState('');
   const [status, setStatus] = useState('');
+  const [page, setPage] = useState(1);
 
   const [targetEmp, setTargetEmp] = useState<EmployeeItem | null>(null);
   const [toggling, setToggling] = useState(false);
   const [toggleError, setToggleError] = useState<string | null>(null);
 
+  // PATCH /employees/:id/deactivate or /reactivate and update row in place
   const handleConfirmToggle = async () => {
     if (!targetEmp) return;
     setToggling(true);
@@ -75,7 +80,7 @@ export default function EmployeeDirectoryPage() {
     }
   };
 
-  // Department filter dropdown-ലേക്ക് departments load ചെയ്യുന്നു
+  // GET /departments -> populates the department filter dropdown
   useEffect(() => {
     let active = true;
     apiRequest<{ departments: DepartmentOption[] }>('/departments')
@@ -92,7 +97,7 @@ export default function EmployeeDirectoryPage() {
     };
   }, []);
 
-  // Search / Department / Status മാറുമ്പോൾ backend API-ൽ നിന്ന് filtered employees എടുക്കുന്നു
+  // debounced GET /employees query whenever search or filters change
   useEffect(() => {
     let active = true;
 
@@ -129,6 +134,12 @@ export default function EmployeeDirectoryPage() {
   }, [search, departmentId, status]);
 
   const hasFilters = Boolean(search.trim() || departmentId || status);
+
+  // client-side 20-row slice over the filtered directory results
+  const totalPages = Math.max(1, Math.ceil(employees.length / PAGE_LIMIT));
+  const safePage = Math.min(page, totalPages);
+  const startIdx = (safePage - 1) * PAGE_LIMIT;
+  const paginatedEmployees = employees.slice(startIdx, startIdx + PAGE_LIMIT);
 
   return (
     <div>
@@ -169,7 +180,10 @@ export default function EmployeeDirectoryPage() {
             <input
               type="text"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
               placeholder="Search by name, email, code, or designation..."
               className="w-full pl-9 pr-3.5 py-2 text-xs text-gray-900 placeholder-gray-400 bg-[#F8FAFC] border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0E836C]/20 focus:border-[#0E836C]"
             />
@@ -180,7 +194,10 @@ export default function EmployeeDirectoryPage() {
             <select
               aria-label="Filter by department"
               value={departmentId}
-              onChange={(e) => setDepartmentId(e.target.value)}
+              onChange={(e) => {
+                setDepartmentId(e.target.value);
+                setPage(1);
+              }}
               className="w-full px-3 py-2 text-xs text-gray-700 bg-[#F8FAFC] border border-gray-200 rounded-lg focus:outline-none focus:border-[#0E836C]"
             >
               <option value="">All Departments</option>
@@ -197,7 +214,10 @@ export default function EmployeeDirectoryPage() {
             <select
               aria-label="Filter by status"
               value={status}
-              onChange={(e) => setStatus(e.target.value)}
+              onChange={(e) => {
+                setStatus(e.target.value);
+                setPage(1);
+              }}
               className="w-full px-3 py-2 text-xs text-gray-700 bg-[#F8FAFC] border border-gray-200 rounded-lg focus:outline-none focus:border-[#0E836C]"
             >
               <option value="">All Statuses</option>
@@ -216,6 +236,7 @@ export default function EmployeeDirectoryPage() {
                   setSearch('');
                   setDepartmentId('');
                   setStatus('');
+                  setPage(1);
                 }}
                 className="text-xs font-semibold text-[#0E836C] hover:text-[#0B6B58] cursor-pointer"
               >
@@ -265,84 +286,115 @@ export default function EmployeeDirectoryPage() {
             )}
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-gray-100 bg-[#F8FAFC] text-[11px] font-semibold uppercase tracking-wider text-gray-500">
-                  <th className="px-5 py-3.5">Employee</th>
-                  <th className="px-5 py-3.5">Department</th>
-                  <th className="px-5 py-3.5">Reporting Manager</th>
-                  <th className="px-5 py-3.5">Type</th>
-                  <th className="px-5 py-3.5">Status</th>
-                  <th className="px-5 py-3.5 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-100 text-xs">
-                {employees.map((emp) => (
-                  <tr key={emp.id} className="hover:bg-gray-50/70 transition">
-                    <td className="px-5 py-3.5">
-                      <div className="flex items-center gap-3">
-                        <div className="w-8 h-8 rounded-full bg-[#D8F3EC] text-[#0D3830] font-bold text-[11px] flex items-center justify-center shrink-0">
-                          {getInitials(emp.name)}
-                        </div>
-                        <div className="min-w-0">
-                          <p className="font-semibold text-gray-900 truncate">
-                            {emp.name}{' '}
-                            <span className="text-[11px] font-normal text-gray-400">
-                              ({emp.employeeCode})
-                            </span>
-                          </p>
-                          <p className="text-[11px] text-gray-500 truncate">
-                            {emp.designation} · {emp.email}
-                          </p>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="px-5 py-3.5 font-medium text-gray-700">{emp.department}</td>
-                    <td className="px-5 py-3.5 text-gray-500">{emp.reportingManagerName || '—'}</td>
-                    <td className="px-5 py-3.5 text-gray-500">
-                      {TYPE_LABEL[emp.employmentType] ?? emp.employmentType}
-                    </td>
-                    <td className="px-5 py-3.5">
-                      <span
-                        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${STATUS_BADGE[emp.status] ?? 'bg-gray-100 text-gray-600'}`}
-                      >
-                        {emp.status}
-                      </span>
-                    </td>
-                    <td className="px-5 py-3.5 text-right space-x-2">
-                      <Link
-                        to={`/hr/employees/${emp.id}`}
-                        className="inline-block px-3 py-1.5 rounded-lg border border-gray-200 hover:bg-gray-50 text-xs font-semibold text-gray-700"
-                      >
-                        View
-                      </Link>
-                      <Link
-                        to={`/hr/employees/${emp.id}/edit`}
-                        className="inline-block px-3 py-1.5 rounded-lg border border-emerald-200 hover:bg-emerald-50 text-xs font-semibold text-[#0E836C]"
-                      >
-                        Edit
-                      </Link>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setToggleError(null);
-                          setTargetEmp(emp);
-                        }}
-                        className={`px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer ${
-                          emp.status === 'INACTIVE'
-                            ? 'border-emerald-200 hover:bg-emerald-50 text-[#0E836C]'
-                            : 'border-red-200 hover:bg-red-50 text-red-600'
-                        }`}
-                      >
-                        {emp.status === 'INACTIVE' ? 'Reactivate' : 'Deactivate'}
-                      </button>
-                    </td>
+          <>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-gray-100 bg-[#F8FAFC] text-[11px] font-semibold uppercase tracking-wider text-gray-500">
+                    <th className="px-5 py-3.5">Employee</th>
+                    <th className="px-5 py-3.5">Department</th>
+                    <th className="px-5 py-3.5">Reporting Manager</th>
+                    <th className="px-5 py-3.5">Type</th>
+                    <th className="px-5 py-3.5">Status</th>
+                    <th className="px-5 py-3.5 text-right">Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-gray-100 text-xs">
+                  {paginatedEmployees.map((emp) => (
+                    <tr key={emp.id} className="hover:bg-gray-50/70 transition">
+                      <td className="px-5 py-3.5">
+                        <div className="flex items-center gap-3">
+                          <div className="w-8 h-8 rounded-full bg-[#D8F3EC] text-[#0D3830] font-bold text-[11px] flex items-center justify-center shrink-0">
+                            {getInitials(emp.name)}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="font-semibold text-gray-900 truncate">
+                              {emp.name}{' '}
+                              <span className="text-[11px] font-normal text-gray-400">
+                                ({emp.employeeCode})
+                              </span>
+                            </p>
+                            <p className="text-[11px] text-gray-500 truncate">
+                              {emp.designation} · {emp.email}
+                            </p>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="px-5 py-3.5 font-medium text-gray-700">{emp.department}</td>
+                      <td className="px-5 py-3.5 text-gray-500">
+                        {emp.reportingManagerName || '—'}
+                      </td>
+                      <td className="px-5 py-3.5 text-gray-500">
+                        {TYPE_LABEL[emp.employmentType] ?? emp.employmentType}
+                      </td>
+                      <td className="px-5 py-3.5">
+                        <span
+                          className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${STATUS_BADGE[emp.status] ?? 'bg-gray-100 text-gray-600'}`}
+                        >
+                          {emp.status}
+                        </span>
+                      </td>
+                      <td className="px-5 py-3.5 text-right space-x-2">
+                        <Link
+                          to={`/hr/employees/${emp.id}`}
+                          className="inline-block px-3 py-1.5 rounded-lg border border-gray-200 hover:bg-gray-50 text-xs font-semibold text-gray-700"
+                        >
+                          View
+                        </Link>
+                        <Link
+                          to={`/hr/employees/${emp.id}/edit`}
+                          className="inline-block px-3 py-1.5 rounded-lg border border-emerald-200 hover:bg-emerald-50 text-xs font-semibold text-[#0E836C]"
+                        >
+                          Edit
+                        </Link>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setToggleError(null);
+                            setTargetEmp(emp);
+                          }}
+                          className={`px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer ${
+                            emp.status === 'INACTIVE'
+                              ? 'border-emerald-200 hover:bg-emerald-50 text-[#0E836C]'
+                              : 'border-red-200 hover:bg-red-50 text-red-600'
+                          }`}
+                        >
+                          {emp.status === 'INACTIVE' ? 'Reactivate' : 'Deactivate'}
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="border-t border-gray-100 px-5 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-gray-500">
+              <span>
+                Showing {startIdx + 1}–{Math.min(startIdx + PAGE_LIMIT, employees.length)} of{' '}
+                {employees.length} employees
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={safePage <= 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  className="px-3 py-1.5 rounded-lg border border-gray-200 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                >
+                  Prev
+                </button>
+                <span className="font-semibold text-gray-700">
+                  Page {safePage} of {totalPages}
+                </span>
+                <button
+                  type="button"
+                  disabled={safePage >= totalPages}
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  className="px-3 py-1.5 rounded-lg border border-gray-200 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          </>
         )}
       </div>
 

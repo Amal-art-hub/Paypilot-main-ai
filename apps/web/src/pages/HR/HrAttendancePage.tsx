@@ -75,6 +75,7 @@ const STATUS_BADGE: Record<DailyAttendanceItem['status'], string> = {
   ABSENT: 'bg-gray-100 text-gray-600',
 };
 
+// returns current month as YYYY-MM for the month picker default
 function getCurrentMonth(): string {
   const now = new Date();
   const y = now.getFullYear();
@@ -82,6 +83,7 @@ function getCurrentMonth(): string {
   return `${y}-${m}`;
 }
 
+// formats iso timestamp as local hh:mm am/pm
 function formatTime(iso?: string): string {
   if (!iso) return '—';
   const d = new Date(iso);
@@ -129,7 +131,7 @@ export default function HrAttendancePage() {
   const canApproveOvertime =
     session?.user.role === 'COMPANY_ADMIN' || session?.user.role === 'HR_MANAGER';
 
-  // 300ms debounce for Monthly Payroll Report search
+  // debounce monthly report search so typing doesn't fire a request per keystroke
   useEffect(() => {
     const timer = window.setTimeout(() => {
       setDebouncedMonthlySearch(monthlySearchInput.trim());
@@ -138,7 +140,7 @@ export default function HrAttendancePage() {
     return () => window.clearTimeout(timer);
   }, [monthlySearchInput]);
 
-  // 300ms debounce so typing "Arun" fires 1 API call instead of 4
+  // debounce daily logs search so typing fires one request instead of one per key
   useEffect(() => {
     const timer = window.setTimeout(() => {
       setDebouncedSearch(searchInput.trim());
@@ -147,7 +149,7 @@ export default function HrAttendancePage() {
     return () => window.clearTimeout(timer);
   }, [searchInput]);
 
-  // Load Paginated & Filtered Monthly Payroll Report
+  // GET /attendance/monthly-report with server-side pagination and search
   const monthlyKey = `${month}|${monthlyPage}|${debouncedMonthlySearch}`;
 
   useEffect(() => {
@@ -189,7 +191,7 @@ export default function HrAttendancePage() {
     };
   }, [month, monthlyPage, debouncedMonthlySearch, monthlyKey]);
 
-  // Load Paginated & Filtered Daily Logs from Backend
+  // GET /attendance/daily with server-side pagination, search, and pending OT filter
   const dailyKey = `${month}|${dailyPage}|${otFilter}|${debouncedSearch}`;
 
   useEffect(() => {
@@ -239,6 +241,7 @@ export default function HrAttendancePage() {
   const monthlyLoading = loadedMonthlyKey !== monthlyKey;
   const dailyLoading = loadedDailyKey !== dailyKey;
 
+  // POST /attendance/monthly-report/sync -> bulk upserts monthly summary for payroll
   const handleSyncToPayroll = async () => {
     setSyncing(true);
     setError(null);
@@ -258,6 +261,7 @@ export default function HrAttendancePage() {
     }
   };
 
+  // PATCH /attendance/daily/:id/overtime -> updates row and refreshes monthly KPI totals
   const handleReviewOvertime = async (recordId: string, action: 'APPROVE' | 'REJECT') => {
     setReviewingOtId(recordId);
     setError(null);

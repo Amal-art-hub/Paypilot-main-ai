@@ -36,6 +36,7 @@ const STATUS_BADGE: Record<LeaveRequestItem['status'], string> = {
   CANCELLED: 'bg-gray-100 text-gray-600',
 };
 
+// inclusive day count between start and end dates (uses UTC to avoid DST off-by-one)
 function calcInclusiveDays(start: string, end: string): number {
   if (!start || !end || end < start) return 0;
   const [sy, sm, sd] = start.split('-').map(Number);
@@ -65,6 +66,7 @@ export default function EmployeeLeavesPage() {
   const [cancelling, setCancelling] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
 
+  // loads leave balances and the employee's leave history together
   useEffect(() => {
     let active = true;
 
@@ -89,6 +91,7 @@ export default function EmployeeLeavesPage() {
     };
   }, []);
 
+  // resets the leave modal with today's date and first leave type
   const openApplyModal = () => {
     const today = new Date().toISOString().slice(0, 10);
     setLeaveTypeId(balances[0]?.leaveTypeId || '');
@@ -102,6 +105,7 @@ export default function EmployeeLeavesPage() {
   const previewDays = calcInclusiveDays(startDate, endDate);
   const selectedBalance = balances.find((b) => b.leaveTypeId === leaveTypeId);
 
+  // POST /leaves -> creates pending request and refreshes balances
   const handleApply = async (e: FormEvent) => {
     e.preventDefault();
     if (!leaveTypeId) {
@@ -153,6 +157,7 @@ export default function EmployeeLeavesPage() {
     }
   };
 
+  // PATCH /leaves/:id/cancel -> cancels a pending request and frees held days
   const handleConfirmCancel = async () => {
     if (!cancelTarget) return;
     setCancelling(true);

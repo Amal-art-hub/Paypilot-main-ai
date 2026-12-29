@@ -11,6 +11,7 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  // POST /auth/login -> stores tokens and redirects based on role
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);

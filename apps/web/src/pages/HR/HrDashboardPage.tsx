@@ -28,6 +28,7 @@ const STATUS_BADGE: Record<'ACTIVE' | 'ON_LEAVE' | 'INACTIVE', string> = {
   INACTIVE: 'bg-red-50 text-red-600',
 };
 
+// returns greeting text based on local hour
 function getGreeting(): string {
   const hour = new Date().getHours();
   if (hour < 12) return 'Good morning';
@@ -41,6 +42,7 @@ export default function HrDashboardPage() {
   const [departments, setDepartments] = useState<DepartmentSummary[]>([]);
   const [loading, setLoading] = useState(true);
 
+  // loads employees and departments from workforce-service for dashboard metrics
   useEffect(() => {
     let active = true;
 
@@ -69,6 +71,7 @@ export default function HrDashboardPage() {
     };
   }, []);
 
+  // headcount breakdown by status
   const activeCount = useMemo(
     () => employees.filter((e) => (e.status ?? 'ACTIVE') === 'ACTIVE').length,
     [employees],
@@ -84,6 +87,7 @@ export default function HrDashboardPage() {
     [employees],
   );
 
+  // prefers department counts from backend, falls back to grouping employees client-side
   const departmentDistribution = useMemo(() => {
     if (departments.length > 0) {
       return [...departments]

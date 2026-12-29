@@ -7,6 +7,7 @@ interface ProtectedRouteProps {
   children: ReactNode;
 }
 
+// ui-side route guard (real auth and rbac are enforced on the backend)
 export default function ProtectedRoute({ allowedRoles, children }: ProtectedRouteProps) {
   const navigate = useNavigate();
   const session = loadStoredSession();
@@ -16,6 +17,7 @@ export default function ProtectedRoute({ allowedRoles, children }: ProtectedRout
   }
 
   if (allowedRoles && !allowedRoles.includes(session.user.role)) {
+    // calls POST /auth/logout and clears local storage
     const handleSignOut = async () => {
       await logoutSession();
       navigate('/login', { replace: true });

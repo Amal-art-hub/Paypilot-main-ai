@@ -1,9 +1,12 @@
 import { loadStoredSession, saveStoredSession, type AuthSession } from './auth';
 
+// shared promise so parallel 401s only trigger one refresh call
 let refreshInFlight: Promise<AuthSession | null> | null = null;
 
+// exchanges the stored refresh token for a fresh session
 async function tryRefreshSession(failedToken?: string): Promise<AuthSession | null> {
   const current = loadStoredSession();
+  // another request already refreshed the token while this one was in flight
   if (current?.token && failedToken && current.token !== failedToken) {
     return current;
   }
@@ -19,6 +22,7 @@ async function tryRefreshSession(failedToken?: string): Promise<AuthSession | nu
         return null;
       }
 
+      // hits identity-service via vite proxy and api-gateway
       const res = await fetch('/api/auth/refresh', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -44,6 +48,7 @@ async function tryRefreshSession(failedToken?: string): Promise<AuthSession | nu
   return refreshInFlight;
 }
 
+// wrapper around fetch that attaches the jwt and retries once on 401
 export async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
   const session = loadStoredSession();
   const usedToken = session?.token;
@@ -55,6 +60,7 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
 
   let response = await fetch(`/api${path}`, { ...options, headers });
 
+  // skip silent refresh for public auth endpoints so wrong passwords don't loop
   const isPublicAuth = [
     '/auth/login',
     '/auth/register',
@@ -66,6 +72,7 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
     '/auth/accept-invite',
   ].includes(path);
 
+  // access token likely expired - try refreshing once before kicking back to login
   if (response.status === 401 && !isPublicAuth) {
     const refreshed = await tryRefreshSession(usedToken);
     if (refreshed?.token) {
@@ -76,6 +83,7 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
     }
   }
 
+  // pull backend error.message out when the request fails
   const payload = await response.json().catch(() => null);
   if (!response.ok) {
     const message =

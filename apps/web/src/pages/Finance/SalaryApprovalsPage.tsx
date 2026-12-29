@@ -11,7 +11,9 @@ interface EmployeeSummary {
 }
 
 type StatusTab = 'PENDING' | 'APPROVED' | 'REJECTED' | 'ALL';
+const PAGE_LIMIT = 20;
 
+// formats currency values as rounded INR
 function formatINR(amount: number): string {
   return new Intl.NumberFormat('en-IN', {
     style: 'currency',
@@ -24,6 +26,8 @@ export default function SalaryApprovalsPage() {
   const [revisions, setRevisions] = useState<SalaryRevisionItem[]>([]);
   const [employees, setEmployees] = useState<EmployeeSummary[]>([]);
   const [tab, setTab] = useState<StatusTab>('PENDING');
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -37,6 +41,7 @@ export default function SalaryApprovalsPage() {
   const [submitting, setSubmitting] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
 
+  // loads revision requests (payroll-service) and employees (workforce-service) for names
   useEffect(() => {
     let active = true;
 
@@ -62,21 +67,41 @@ export default function SalaryApprovalsPage() {
     };
   }, []);
 
+  // quick id -> employee lookup for rendering names inside each revision card
   const employeeById = useMemo(() => new Map(employees.map((e) => [e.id, e])), [employees]);
 
-  const filteredRevisions = useMemo(
-    () => (tab === 'ALL' ? revisions : revisions.filter((r) => r.status === tab)),
-    [revisions, tab],
-  );
+  // filters cards by selected status tab and search term
+  const filteredRevisions = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return revisions.filter((r) => {
+      if (tab !== 'ALL' && r.status !== tab) return false;
+      if (!q) return true;
+      const emp = employeeById.get(r.employeeId);
+      return (
+        (emp?.name.toLowerCase().includes(q) ?? false) ||
+        (emp?.employeeCode.toLowerCase().includes(q) ?? false) ||
+        (emp?.department.toLowerCase().includes(q) ?? false) ||
+        (emp?.designation.toLowerCase().includes(q) ?? false) ||
+        r.reason.toLowerCase().includes(q)
+      );
+    });
+  }, [revisions, employeeById, tab, search]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredRevisions.length / PAGE_LIMIT));
+  const safePage = Math.min(page, totalPages);
+  const startIdx = (safePage - 1) * PAGE_LIMIT;
+  const paginatedRevisions = filteredRevisions.slice(startIdx, startIdx + PAGE_LIMIT);
 
   const today = new Date().toISOString().slice(0, 10);
 
+  // opens approve/reject modal with a fresh comment field
   const openReviewModal = (revision: SalaryRevisionItem, action: 'APPROVE' | 'REJECT') => {
     setActiveReview({ revision, action });
     setComment('');
     setModalError(null);
   };
 
+  // PATCH /salary-revisions/:id/approve or /reject (rejection needs a reason)
   const handleConfirmReview = async (e: FormEvent) => {
     e.preventDefault();
     if (!activeReview) return;
@@ -152,22 +177,53 @@ export default function SalaryApprovalsPage() {
         </p>
       </div>
 
-      {/* Filter Tabs */}
-      <div className="flex flex-wrap gap-2 mb-5">
-        {tabs.map((t) => (
-          <button
-            key={t.key}
-            type="button"
-            onClick={() => setTab(t.key)}
-            className={`px-3.5 py-2 rounded-xl text-xs font-semibold cursor-pointer transition ${
-              tab === t.key
-                ? 'bg-[#0E836C] text-white'
-                : 'bg-white border border-gray-200 text-gray-600 hover:bg-gray-50'
-            }`}
-          >
-            {t.label} ({t.count})
-          </button>
-        ))}
+      {/* Filter Tabs & Search */}
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+        <div className="flex flex-wrap gap-2">
+          {tabs.map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              onClick={() => {
+                setTab(t.key);
+                setPage(1);
+              }}
+              className={`px-3.5 py-2 rounded-xl text-xs font-semibold cursor-pointer transition ${
+                tab === t.key
+                  ? 'bg-[#0E836C] text-white'
+                  : 'bg-white border border-gray-200 text-gray-600 hover:bg-gray-50'
+              }`}
+            >
+              {t.label} ({t.count})
+            </button>
+          ))}
+        </div>
+
+        <div className="relative w-full sm:w-72">
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
+            placeholder="Search by employee name, code, or reason..."
+            className="w-full px-3.5 py-2 pr-8 text-xs border border-gray-200 rounded-xl bg-white text-gray-700 focus:outline-none focus:border-[#0E836C]"
+          />
+          {search && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearch('');
+                setPage(1);
+              }}
+              aria-label="Clear search"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 text-xs cursor-pointer"
+            >
+              ✕
+            </button>
+          )}
+        </div>
       </div>
 
       {success && (
@@ -191,11 +247,12 @@ export default function SalaryApprovalsPage() {
         </div>
       ) : filteredRevisions.length === 0 ? (
         <div className="rounded-2xl bg-white border border-gray-100 p-10 text-center text-xs text-gray-500">
-          No {tab === 'ALL' ? '' : tab.toLowerCase()} salary revision requests found.
+          No {tab === 'ALL' ? '' : tab.toLowerCase()} salary revision requests found
+          {search.trim() ? ' matching your search.' : '.'}
         </div>
       ) : (
         <div className="space-y-4">
-          {filteredRevisions.map((rev) => {
+          {paginatedRevisions.map((rev) => {
             const emp = employeeById.get(rev.employeeId);
             const isFuture = rev.effectiveDate > today;
             const statusColor =
@@ -335,6 +392,33 @@ export default function SalaryApprovalsPage() {
               </div>
             );
           })}
+          <div className="rounded-2xl bg-white border border-gray-100 px-5 py-3 shadow-xs flex flex-wrap items-center justify-between gap-3 text-xs text-gray-500">
+            <span>
+              Showing {startIdx + 1}–{Math.min(startIdx + PAGE_LIMIT, filteredRevisions.length)} of{' '}
+              {filteredRevisions.length} requests
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={safePage <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="px-3 py-1.5 rounded-lg border border-gray-200 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+              >
+                Prev
+              </button>
+              <span className="font-semibold text-gray-700">
+                Page {safePage} of {totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={safePage >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                className="px-3 py-1.5 rounded-lg border border-gray-200 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+              >
+                Next
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

@@ -31,6 +31,7 @@ export default function DepartmentsPage() {
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
+  // GET /departments -> initial list for the table
   useEffect(() => {
     let active = true;
 
@@ -50,6 +51,7 @@ export default function DepartmentsPage() {
     };
   }, []);
 
+  // resets modal form for creating a new department
   const openCreateModal = () => {
     setEditingDept(null);
     setName('');
@@ -59,6 +61,7 @@ export default function DepartmentsPage() {
     setIsModalOpen(true);
   };
 
+  // pre-fills modal form with the selected department
   const openEditModal = (dept: DepartmentItem) => {
     setEditingDept(dept);
     setName(dept.name);
@@ -68,6 +71,7 @@ export default function DepartmentsPage() {
     setIsModalOpen(true);
   };
 
+  // PATCH /departments/:id when editing, POST /departments when creating
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setSaving(true);
@@ -106,6 +110,7 @@ export default function DepartmentsPage() {
     setDeletingDept(dept);
   };
 
+  // DELETE /departments/:id -> removes department from table (blocked if employees exist)
   const confirmDelete = async () => {
     if (!deletingDept) return;
 

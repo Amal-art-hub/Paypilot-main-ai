@@ -23,6 +23,7 @@ interface ManagedUser {
 
 const BAR_SHADES = ['bg-[#0E836C]', 'bg-[#3B9B87]', 'bg-[#63B4A3]', 'bg-[#89C9BB]', 'bg-[#A8D8CE]'];
 
+// picks up to two initials for the avatar badge
 function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return 'AD';
@@ -30,6 +31,7 @@ function getInitials(name: string): string {
   return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
 }
 
+// returns greeting text based on local hour
 function getGreeting(): string {
   const hour = new Date().getHours();
   if (hour < 12) return 'Good morning';
@@ -57,6 +59,7 @@ export default function AdminDashboardPage() {
   const session = loadStoredSession();
   const isCompanyAdmin = session?.user.role === 'COMPANY_ADMIN';
 
+  // loads employees (workforce-service) and invited users (identity-service)
   useEffect(() => {
     if (!isCompanyAdmin) return undefined;
 
@@ -86,6 +89,7 @@ export default function AdminDashboardPage() {
     };
   }, [isCompanyAdmin]);
 
+  // groups employees by department name for the headcount chart
   const departmentCounts = useMemo(() => {
     const counts = new Map<string, number>();
     for (const emp of employees) {
@@ -101,11 +105,13 @@ export default function AdminDashboardPage() {
     return <Navigate to="/login" replace />;
   }
 
+  // POST /auth/logout -> clears tokens and sends back to login
   const handleSignOut = async () => {
     await logoutSession();
     navigate('/login', { replace: true });
   };
 
+  // POST /auth/users -> creates an invited account and queues the invite email
   const handleCreateUser = async (e: FormEvent) => {
     e.preventDefault();
     setAddUserError(null);

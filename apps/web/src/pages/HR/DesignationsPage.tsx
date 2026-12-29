@@ -31,6 +31,7 @@ export default function DesignationsPage() {
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
+  // GET /designations -> initial list for the table
   useEffect(() => {
     let active = true;
 
@@ -52,6 +53,7 @@ export default function DesignationsPage() {
     };
   }, []);
 
+  // resets modal form for a new designation
   const openCreateModal = () => {
     setEditingItem(null);
     setTitle('');
@@ -62,6 +64,7 @@ export default function DesignationsPage() {
     setIsModalOpen(true);
   };
 
+  // pre-fills modal form with the selected designation
   const openEditModal = (item: DesignationItem) => {
     setEditingItem(item);
     setTitle(item.title);
@@ -72,6 +75,7 @@ export default function DesignationsPage() {
     setIsModalOpen(true);
   };
 
+  // PATCH /designations/:id when editing, POST /designations when creating
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setSaving(true);
@@ -110,6 +114,7 @@ export default function DesignationsPage() {
     setDeletingItem(item);
   };
 
+  // DELETE /designations/:id -> removes designation from table
   const confirmDelete = async () => {
     if (!deletingItem) return;
 

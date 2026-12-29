@@ -60,6 +60,7 @@ interface EmployeeCompensationResponse {
   history: SalaryHistoryItem[];
 }
 
+// formats currency values as rounded INR
 function formatINR(amount: number): string {
   return new Intl.NumberFormat('en-IN', {
     style: 'currency',
@@ -81,6 +82,7 @@ const TYPE_LABEL: Record<EmployeeDetail['employmentType'], string> = {
   INTERN: 'Intern',
 };
 
+// picks up to two initials for the avatar badge
 function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return 'EM';
@@ -89,7 +91,7 @@ function getInitials(name: string): string {
 }
 
 export default function EmployeeProfilePage() {
-  // 1. Browser URL-ലെ /hr/employees/:id-ൽ നിന്ന് id എടുക്കുന്നു
+  // reads employee id from /hr/employees/:id
   const { id } = useParams<{ id: string }>();
 
   const [profile, setProfile] = useState<EmployeeProfileResponse | null>(null);
@@ -102,7 +104,7 @@ export default function EmployeeProfilePage() {
   const [toggling, setToggling] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  // 2. id മാറുമ്പോഴെല്ലാം Backend-ൽ നിന്ന് ആ employee-യുടെ മുഴുവൻ profile fetch ചെയ്യുന്നു
+  // loads employee profile and optional salary summary from workforce and payroll services
   useEffect(() => {
     if (!id) return undefined;
     let active = true;
@@ -160,6 +162,7 @@ export default function EmployeeProfilePage() {
 
   const isInactive = employee.status === 'INACTIVE';
 
+  // PATCH /employees/:id/deactivate or /reactivate
   const handleToggleStatus = async () => {
     setToggling(true);
     setActionError(null);

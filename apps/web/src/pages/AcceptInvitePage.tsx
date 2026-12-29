@@ -14,6 +14,7 @@ export default function AcceptInvitePage() {
   const [submitting, setSubmitting] = useState(false);
   const [activated, setActivated] = useState<AuthSession | null>(null);
 
+  // POST /auth/accept-invite -> verifies invite otp and sets user's password
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (password !== confirmPassword) {
