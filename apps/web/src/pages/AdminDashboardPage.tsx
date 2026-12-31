@@ -22,6 +22,7 @@ interface ManagedUser {
 }
 
 const BAR_SHADES = ['bg-[#0E836C]', 'bg-[#3B9B87]', 'bg-[#63B4A3]', 'bg-[#89C9BB]', 'bg-[#A8D8CE]'];
+const INVITES_PER_PAGE = 20;
 
 // picks up to two initials for the avatar badge
 function getInitials(name: string): string {
@@ -53,8 +54,13 @@ export default function AdminDashboardPage() {
     'HR_MANAGER',
   );
   const [inviteBanner, setInviteBanner] = useState<string | null>(null);
+  const [resendError, setResendError] = useState<string | null>(null);
+  const [resendingUserId, setResendingUserId] = useState<string | null>(null);
   const [addUserError, setAddUserError] = useState<string | null>(null);
   const [addingUser, setAddingUser] = useState(false);
+  const [isPendingDrawerOpen, setIsPendingDrawerOpen] = useState(false);
+  const [inviteSearch, setInviteSearch] = useState('');
+  const [invitePage, setInvitePage] = useState(1);
 
   const session = loadStoredSession();
   const isCompanyAdmin = session?.user.role === 'COMPANY_ADMIN';
@@ -101,6 +107,18 @@ export default function AdminDashboardPage() {
       .sort((a, b) => b.count - a.count);
   }, [employees]);
 
+  // closes the pending invitations drawer on escape
+  useEffect(() => {
+    if (!isPendingDrawerOpen) return undefined;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setIsPendingDrawerOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isPendingDrawerOpen]);
+
   if (!session) {
     return <Navigate to="/login" replace />;
   }
@@ -142,6 +160,37 @@ export default function AdminDashboardPage() {
     }
   };
 
+  // POST /auth/users/:id/resend-invite -> rotates 24h invite code and queues email
+  const handleResendInvite = async (u: ManagedUser) => {
+    setResendingUserId(u.id);
+    setResendError(null);
+    setInviteBanner(null);
+
+    try {
+      await apiRequest<{ message: string; email: string }>(`/auth/users/${u.id}/resend-invite`, {
+        method: 'POST',
+      });
+      setInviteBanner(
+        `Invitation resent to ${u.email} (${u.role}). Check your terminal for the new 6-digit invite code.`,
+      );
+    } catch (err) {
+      setResendError(err instanceof Error ? err.message : 'Failed to resend invitation');
+    } finally {
+      setResendingUserId(null);
+    }
+  };
+
+  // resets drawer filters and opens the pending invitations panel
+  const openPendingDrawer = () => {
+    setInviteSearch('');
+    setInvitePage(1);
+    setIsPendingDrawerOpen(true);
+  };
+
+  const closePendingDrawer = () => {
+    setIsPendingDrawerOpen(false);
+  };
+
   if (session.user.role !== 'COMPANY_ADMIN') {
     return (
       <div className="min-h-screen bg-gray-50 flex items-center justify-center p-6 font-sans">
@@ -171,7 +220,30 @@ export default function AdminDashboardPage() {
   });
   const maxDeptCount = Math.max(1, ...departmentCounts.map((d) => d.count));
   const activeUsersCount = Math.max(1, users.filter((u) => u.isVerified).length);
-  const pendingInvitesCount = users.filter((u) => !u.isVerified).length;
+  const pendingInvites = users.filter((u) => !u.isVerified);
+  const pendingInvitesCount = pendingInvites.length;
+  const normalizedInviteSearch = inviteSearch.trim().toLowerCase();
+  const filteredPendingInvites = normalizedInviteSearch
+    ? pendingInvites.filter(
+        (u) =>
+          u.name.toLowerCase().includes(normalizedInviteSearch) ||
+          u.email.toLowerCase().includes(normalizedInviteSearch) ||
+          u.role.toLowerCase().includes(normalizedInviteSearch) ||
+          u.role.replace(/_/g, ' ').toLowerCase().includes(normalizedInviteSearch),
+      )
+    : pendingInvites;
+  const totalInvitePages = Math.max(1, Math.ceil(filteredPendingInvites.length / INVITES_PER_PAGE));
+  const safeInvitePage = Math.min(invitePage, totalInvitePages);
+  const inviteSliceStart = (safeInvitePage - 1) * INVITES_PER_PAGE;
+  const paginatedPendingInvites = filteredPendingInvites.slice(
+    inviteSliceStart,
+    inviteSliceStart + INVITES_PER_PAGE,
+  );
+  const inviteRangeStart = filteredPendingInvites.length === 0 ? 0 : inviteSliceStart + 1;
+  const inviteRangeEnd = Math.min(
+    inviteSliceStart + INVITES_PER_PAGE,
+    filteredPendingInvites.length,
+  );
 
   return (
     <div className="min-h-screen flex flex-col lg:flex-row bg-[#F7F9FB] font-sans text-gray-900">
@@ -526,6 +598,22 @@ export default function AdminDashboardPage() {
               </div>
             )}
 
+            {resendError && (
+              <div
+                role="alert"
+                className="mb-6 flex items-center justify-between gap-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700"
+              >
+                <span>{resendError}</span>
+                <button
+                  type="button"
+                  onClick={() => setResendError(null)}
+                  className="font-semibold hover:underline shrink-0 cursor-pointer"
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
+
             {/* Row 1: 4 Metric KPI Cards */}
             <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
               {/* Total Employees */}
@@ -606,7 +694,11 @@ export default function AdminDashboardPage() {
               </div>
 
               {/* Pending Invitations */}
-              <div className="rounded-2xl bg-white border border-gray-100 p-5 shadow-xs">
+              <button
+                type="button"
+                onClick={openPendingDrawer}
+                className="w-full text-left rounded-2xl bg-white border border-gray-100 hover:border-orange-300 hover:shadow-md p-5 shadow-xs transition cursor-pointer group"
+              >
                 <div className="flex items-center gap-2.5 mb-3">
                   <div className="w-8 h-8 rounded-lg bg-red-50 text-red-500 flex items-center justify-center shrink-0">
                     <svg
@@ -625,10 +717,10 @@ export default function AdminDashboardPage() {
                 <p className="text-2xl font-bold text-gray-900">
                   {String(pendingInvitesCount).padStart(2, '0')}
                 </p>
-                <p className="text-[11px] font-medium text-orange-600 mt-1.5">
-                  Awaiting account activation
+                <p className="text-[11px] font-medium text-orange-600 group-hover:underline mt-1.5">
+                  Manage pending invites →
                 </p>
-              </div>
+              </button>
             </div>
 
             {/* Row 2: Department Overview (2 cols) + Quick Actions (1 col) */}
@@ -786,6 +878,7 @@ export default function AdminDashboardPage() {
                   <h3 className="text-sm font-bold text-gray-900">Recent Activity</h3>
                   <button
                     type="button"
+                    onClick={openPendingDrawer}
                     className="text-xs font-semibold text-[#0E836C] hover:text-[#0B6B58] cursor-pointer"
                   >
                     View all
@@ -795,7 +888,8 @@ export default function AdminDashboardPage() {
                 <div className="divide-y divide-gray-100">
                   {users
                     .filter((u) => u.id !== session.user.id)
-                    .slice(0, 2)
+                    .sort((a, b) => Number(a.isVerified) - Number(b.isVerified))
+                    .slice(0, 5)
                     .map((u) => (
                       <div key={u.id} className="py-3.5 flex items-center justify-between gap-4">
                         <div className="flex items-center gap-3 min-w-0">
@@ -839,9 +933,25 @@ export default function AdminDashboardPage() {
                             </p>
                           </div>
                         </div>
-                        <span className="text-[11px] text-gray-400 shrink-0">
-                          {u.isVerified ? u.role : 'Pending'}
-                        </span>
+                        <div className="flex items-center gap-2 shrink-0">
+                          {u.isVerified ? (
+                            <span className="text-[11px] text-gray-400">{u.role}</span>
+                          ) : (
+                            <>
+                              <span className="text-[11px] font-medium text-amber-600">
+                                Pending
+                              </span>
+                              <button
+                                type="button"
+                                disabled={resendingUserId === u.id}
+                                onClick={() => void handleResendInvite(u)}
+                                className="px-2.5 py-1 rounded-lg border border-[#0E836C] text-[#0E836C] hover:bg-emerald-50 disabled:opacity-60 text-[11px] font-semibold cursor-pointer transition"
+                              >
+                                {resendingUserId === u.id ? 'Sending...' : 'Resend Invite'}
+                              </button>
+                            </>
+                          )}
+                        </div>
                       </div>
                     ))}
 
@@ -1066,6 +1176,241 @@ export default function AdminDashboardPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Pending Invitations Slide-Over Drawer */}
+      {isPendingDrawerOpen && (
+        <div
+          className="fixed inset-0 z-50 flex justify-end bg-black/40"
+          onClick={closePendingDrawer}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Pending Invitations"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md h-full bg-white shadow-2xl flex flex-col"
+          >
+            {/* Sticky Header */}
+            <div className="px-5 py-4 border-b border-gray-200 flex items-start justify-between gap-3 shrink-0">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <h2 className="text-base font-bold text-gray-900">Pending Invitations</h2>
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+                    {pendingInvitesCount}
+                  </span>
+                </div>
+                <p className="text-xs text-gray-500 mt-0.5">
+                  Search unverified accounts and resend activation codes.
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close pending invitations drawer"
+                onClick={closePendingDrawer}
+                className="w-8 h-8 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 flex items-center justify-center shrink-0 transition cursor-pointer"
+              >
+                <svg
+                  className="w-4 h-4"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                  strokeWidth={2}
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+
+            {/* Sticky Search + Inline Feedback */}
+            <div className="px-5 py-3 border-b border-gray-100 space-y-2.5 shrink-0 bg-[#F8FAFC]">
+              <div className="relative">
+                <svg
+                  className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                  strokeWidth={2}
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M21 21l-4.35-4.35M17 11a6 6 0 11-12 0 6 6 0 0112 0z"
+                  />
+                </svg>
+                <input
+                  type="text"
+                  value={inviteSearch}
+                  onChange={(e) => {
+                    setInviteSearch(e.target.value);
+                    setInvitePage(1);
+                  }}
+                  placeholder="Search by name, email, or role..."
+                  className="w-full bg-white border border-gray-200 rounded-lg pl-8 pr-8 py-2 text-xs text-gray-700 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-[#0E836C]/20 focus:border-[#0E836C]"
+                />
+                {inviteSearch && (
+                  <button
+                    type="button"
+                    aria-label="Clear search"
+                    onClick={() => {
+                      setInviteSearch('');
+                      setInvitePage(1);
+                    }}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 cursor-pointer"
+                  >
+                    <svg
+                      className="w-3.5 h-3.5"
+                      fill="none"
+                      viewBox="0 0 24 24"
+                      stroke="currentColor"
+                      strokeWidth={2}
+                    >
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                    </svg>
+                  </button>
+                )}
+              </div>
+
+              {inviteBanner && (
+                <div className="flex items-start justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] font-medium text-[#0E836C]">
+                  <span>{inviteBanner}</span>
+                  <button
+                    type="button"
+                    onClick={() => setInviteBanner(null)}
+                    className="font-semibold hover:underline shrink-0 cursor-pointer"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              )}
+
+              {resendError && (
+                <div
+                  role="alert"
+                  className="flex items-start justify-between gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[11px] font-medium text-red-700"
+                >
+                  <span>{resendError}</span>
+                  <button
+                    type="button"
+                    onClick={() => setResendError(null)}
+                    className="font-semibold hover:underline shrink-0 cursor-pointer"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Scrollable Pending Invites List */}
+            <div className="flex-1 overflow-y-auto px-5 py-3">
+              {pendingInvitesCount === 0 ? (
+                <div className="h-full flex flex-col items-center justify-center text-center py-12 px-4">
+                  <div className="w-11 h-11 rounded-full bg-emerald-50 text-[#0E836C] flex items-center justify-center mb-3">
+                    <svg
+                      className="w-5 h-5"
+                      fill="none"
+                      viewBox="0 0 24 24"
+                      stroke="currentColor"
+                      strokeWidth={2.5}
+                    >
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                    </svg>
+                  </div>
+                  <p className="text-sm font-semibold text-gray-900">All caught up</p>
+                  <p className="text-xs text-gray-500 mt-1 mb-4">
+                    Every invited team member has already activated their account.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      closePendingDrawer();
+                      setIsAddUserOpen(true);
+                    }}
+                    className="px-4 py-2 rounded-lg bg-[#0E836C] hover:bg-[#0B6B58] text-xs font-semibold text-white cursor-pointer transition"
+                  >
+                    + Invite Team Member
+                  </button>
+                </div>
+              ) : filteredPendingInvites.length === 0 ? (
+                <div className="py-12 text-center">
+                  <p className="text-xs font-semibold text-gray-700">No matching invitations</p>
+                  <p className="text-[11px] text-gray-500 mt-1">
+                    No pending invites match &ldquo;{inviteSearch}&rdquo;.
+                  </p>
+                </div>
+              ) : (
+                <div className="divide-y divide-gray-100">
+                  {paginatedPendingInvites.map((u) => (
+                    <div key={u.id} className="py-3.5 flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-9 h-9 rounded-full bg-amber-50 text-amber-700 font-bold text-xs flex items-center justify-center shrink-0">
+                          {getInitials(u.name)}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-gray-900 truncate">{u.name}</p>
+                          <p className="text-[11px] text-gray-500 truncate">{u.email}</p>
+                          <span className="inline-flex items-center mt-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-gray-100 text-gray-600">
+                            {u.role.replace(/_/g, ' ')}
+                          </span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={resendingUserId === u.id}
+                        onClick={() => void handleResendInvite(u)}
+                        className="px-2.5 py-1.5 rounded-lg border border-[#0E836C] text-[#0E836C] hover:bg-emerald-50 disabled:opacity-60 text-[11px] font-semibold shrink-0 cursor-pointer transition"
+                      >
+                        {resendingUserId === u.id ? 'Sending...' : 'Resend Invite'}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Sticky Footer */}
+            <div className="px-5 py-3.5 border-t border-gray-200 bg-white flex items-center justify-between gap-3 shrink-0">
+              <span className="text-[11px] text-gray-500">
+                Showing {inviteRangeStart}–{inviteRangeEnd} of {filteredPendingInvites.length}{' '}
+                pending
+              </span>
+              {totalInvitePages > 1 ? (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={safeInvitePage <= 1}
+                    onClick={() => setInvitePage((p) => Math.max(1, p - 1))}
+                    className="px-2.5 py-1 rounded-md border border-gray-200 text-[11px] font-semibold text-gray-600 hover:bg-gray-50 disabled:opacity-50 cursor-pointer"
+                  >
+                    Prev
+                  </button>
+                  <span className="text-[11px] font-medium text-gray-600 px-1">
+                    Page {safeInvitePage} / {totalInvitePages}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={safeInvitePage >= totalInvitePages}
+                    onClick={() => setInvitePage((p) => Math.min(totalInvitePages, p + 1))}
+                    className="px-2.5 py-1 rounded-md border border-gray-200 text-[11px] font-semibold text-gray-600 hover:bg-gray-50 disabled:opacity-50 cursor-pointer"
+                  >
+                    Next
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    closePendingDrawer();
+                    setIsAddUserOpen(true);
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-[#0E836C] hover:bg-[#0B6B58] text-[11px] font-semibold text-white cursor-pointer transition"
+                >
+                  + Add User
+                </button>
+              )}
+            </div>
           </div>
         </div>
       )}

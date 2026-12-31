@@ -24,6 +24,7 @@ import {
   registerCompany,
   requestPasswordReset,
   resendEmailOtp,
+  resendUserInvite,
   resetPasswordWithOtp,
   verifyEmailOtp,
 } from '../services/auth.service';
@@ -205,6 +206,24 @@ export async function refreshTokenHandler(
     }
 
     const result = await refreshAuthSession(parsed.data);
+    res.status(200).json(result);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function resendUserInviteHandler(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    if (!req.user) {
+      throw new UnauthorizedError();
+    }
+
+    const targetUserId = String(req.params.id ?? '');
+    const result = await resendUserInvite(req.user.companyId, targetUserId, req.user.role);
     res.status(200).json(result);
   } catch (err) {
     next(err);

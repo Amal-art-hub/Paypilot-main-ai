@@ -392,4 +392,62 @@ describe('Identity API (/auth/register, /auth/verify-otp, /auth/resend-otp & /au
     expect(afterLogoutRefresh.status).toBe(401);
     expect(afterLogoutRefresh.body.error.code).toBe('UNAUTHORIZED');
   });
+
+  it('POST /auth/users/:id/resend-invite rotates invite code, enforces HR EMPLOYEE-only guard (403), and blocks verified users (409)', async () => {
+    const otp = await registerAndCaptureOtp();
+    const verifyRes = await request(app)
+      .post('/auth/verify-otp')
+      .send({ email: 'amal@acme.com', otp });
+    const adminToken: string = verifyRes.body.token;
+
+    // Invite and activate an HR_MANAGER
+    const hrInviteRes = await request(app)
+      .post('/auth/users')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ name: 'Priya', email: 'priya@acme.com', role: 'HR_MANAGER' });
+    expect(hrInviteRes.status).toBe(201);
+    const hrInviteCode = sendInviteSpy.mock.calls.at(-1)?.[2] as string;
+
+    const hrAcceptRes = await request(app)
+      .post('/auth/accept-invite')
+      .send({ email: 'priya@acme.com', otp: hrInviteCode, password: 'HrPassword123!' });
+    expect(hrAcceptRes.status).toBe(200);
+    const hrToken: string = hrAcceptRes.body.token;
+
+    // Admin invites a FINANCE_MANAGER (unverified)
+    const finInviteRes = await request(app)
+      .post('/auth/users')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ name: 'Vikram', email: 'vikram@acme.com', role: 'FINANCE_MANAGER' });
+    expect(finInviteRes.status).toBe(201);
+    const finUserId: string = finInviteRes.body.user.id;
+
+    // HR cannot resend invite for a FINANCE_MANAGER (403)
+    const hrBlockedRes = await request(app)
+      .post(`/auth/users/${finUserId}/resend-invite`)
+      .set('Authorization', `Bearer ${hrToken}`);
+    expect(hrBlockedRes.status).toBe(403);
+    expect(hrBlockedRes.body.error.code).toBe('FORBIDDEN');
+
+    // Admin resends invite -> rotates code
+    const resendRes = await request(app)
+      .post(`/auth/users/${finUserId}/resend-invite`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(resendRes.status).toBe(200);
+    const rotatedCode = sendInviteSpy.mock.calls.at(-1)?.[2] as string;
+    expect(rotatedCode).toMatch(/^\d{6}$/);
+
+    // Accept invite succeeds with rotated code
+    const finAcceptRes = await request(app)
+      .post('/auth/accept-invite')
+      .send({ email: 'vikram@acme.com', otp: rotatedCode, password: 'FinPassword123!' });
+    expect(finAcceptRes.status).toBe(200);
+
+    // Resending after activation returns 409 Conflict
+    const alreadyActiveRes = await request(app)
+      .post(`/auth/users/${finUserId}/resend-invite`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(alreadyActiveRes.status).toBe(409);
+    expect(alreadyActiveRes.body.error.code).toBe('CONFLICT');
+  });
 });

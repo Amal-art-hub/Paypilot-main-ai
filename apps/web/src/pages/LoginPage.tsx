@@ -105,10 +105,10 @@ export default function LoginPage() {
           <div className="text-xs sm:text-sm text-gray-500 mb-6">
             New to PayPilot AI?{' '}
             <Link
-              to="/register"
+              to="/#request-onboarding"
               className="font-semibold text-[#0E836C] hover:text-[#0B6B58] ml-2 transition-colors"
             >
-              Register your company
+              Request company onboarding
             </Link>
           </div>
 

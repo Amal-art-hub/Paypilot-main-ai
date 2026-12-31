@@ -103,6 +103,11 @@ export default function EmployeeProfilePage() {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [toggling, setToggling] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [resendingInvite, setResendingInvite] = useState(false);
+  const [inviteFeedback, setInviteFeedback] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
 
   // loads employee profile and optional salary summary from workforce and payroll services
   useEffect(() => {
@@ -179,6 +184,30 @@ export default function EmployeeProfilePage() {
       setActionError(err instanceof Error ? err.message : 'Failed to update employee status');
     } finally {
       setToggling(false);
+    }
+  };
+
+  // POST /auth/users/:userId/resend-invite -> rotates pending employee invite code
+  const handleResendInvite = async () => {
+    if (!employee.userId) return;
+    setResendingInvite(true);
+    setInviteFeedback(null);
+    try {
+      await apiRequest<{ message: string; email: string }>(
+        `/auth/users/${employee.userId}/resend-invite`,
+        { method: 'POST' },
+      );
+      setInviteFeedback({
+        type: 'success',
+        text: 'Invitation resent. Check your terminal for the new 6-digit invite code.',
+      });
+    } catch (err) {
+      setInviteFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to resend invitation',
+      });
+    } finally {
+      setResendingInvite(false);
     }
   };
 
@@ -291,9 +320,30 @@ export default function EmployeeProfilePage() {
                 <dt className="text-gray-400 font-medium">Identity Login Account</dt>
                 <dd className="mt-1">
                   {employee.userId ? (
-                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-[#0E836C]">
-                      Linked (Invite Sent)
-                    </span>
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-[#0E836C]">
+                          Linked (Invite Sent)
+                        </span>
+                        <button
+                          type="button"
+                          disabled={resendingInvite}
+                          onClick={() => void handleResendInvite()}
+                          className="px-2.5 py-0.5 rounded-lg border border-[#0E836C] text-[#0E836C] hover:bg-emerald-50 disabled:opacity-60 text-[11px] font-semibold cursor-pointer transition"
+                        >
+                          {resendingInvite ? 'Sending...' : 'Resend Invite'}
+                        </button>
+                      </div>
+                      {inviteFeedback && (
+                        <p
+                          className={`text-[11px] font-medium ${
+                            inviteFeedback.type === 'success' ? 'text-[#0E836C]' : 'text-red-600'
+                          }`}
+                        >
+                          {inviteFeedback.text}
+                        </p>
+                      )}
+                    </div>
                   ) : (
                     <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-gray-100 text-gray-600">
                       Directory Only

@@ -9,13 +9,16 @@ import {
   refreshTokenHandler,
   registerHandler,
   resendOtpHandler,
+  resendUserInviteHandler,
   resetPasswordHandler,
   verifyOtpHandler,
 } from '../controllers/auth.controller';
 import { requireAuth, requireRole } from '../middlewares/rbac.middleware';
+import { submitOnboardingRequestHandler } from '../controllers/onboarding.controller';
 
 const router = Router();
 
+router.post('/onboarding-requests', submitOnboardingRequestHandler);
 router.post('/register', registerHandler);
 router.post('/verify-otp', verifyOtpHandler);
 router.post('/resend-otp', resendOtpHandler);
@@ -32,6 +35,12 @@ router.post(
   requireAuth,
   requireRole('COMPANY_ADMIN', 'HR_MANAGER'),
   createCompanyUserHandler,
+);
+router.post(
+  '/users/:id/resend-invite',
+  requireAuth,
+  requireRole('COMPANY_ADMIN', 'HR_MANAGER'),
+  resendUserInviteHandler,
 );
 
 export default router;

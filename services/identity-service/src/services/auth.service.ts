@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import mongoose from 'mongoose';
 import {
   ConflictError,
   ForbiddenError,
@@ -328,6 +329,46 @@ export async function refreshAuthSession(input: RefreshTokenInput): Promise<Auth
 
   // Rotate refresh token on every refresh for security
   return issueAuthSession(user);
+}
+
+export async function resendUserInvite(
+  companyId: string,
+  targetUserId: string,
+  actorRole: Role,
+): Promise<{ message: string; email: string }> {
+  if (!mongoose.isValidObjectId(targetUserId)) {
+    throw new ValidationError('Invalid user ID');
+  }
+
+  const user = await User.findOne({ _id: targetUserId, companyId });
+  if (!user) {
+    throw new NotFoundError('User not found');
+  }
+
+  if (actorRole === 'HR_MANAGER' && user.role !== 'EMPLOYEE') {
+    throw new ForbiddenError('HR Managers can only resend invites for EMPLOYEE accounts');
+  }
+
+  if (user.isVerified) {
+    throw new ConflictError('Account is already active.');
+  }
+
+  const inviteCode = generateOtpCode();
+  user.otpHash = await hashPassword(inviteCode);
+  user.otpExpiresAt = new Date(Date.now() + INVITE_TTL_MS);
+  await user.save();
+
+  await enqueueInviteEmailJob({
+    toEmail: user.email,
+    role: user.role,
+    otpCode: inviteCode,
+    invitedName: user.name,
+  });
+
+  return {
+    message: `Invitation resent to ${user.email}`,
+    email: user.email,
+  };
 }
 
 export async function logoutUser(userId: string): Promise<{ message: string }> {

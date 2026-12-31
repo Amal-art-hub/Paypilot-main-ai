@@ -7,7 +7,7 @@ import AdminDashboardPage from './pages/AdminDashboardPage';
 import ForgotPasswordPage from './pages/ForgotPasswordPage';
 import HrDashboardPage from './pages/HR/HrDashboardPage';
 import LoginPage from './pages/LoginPage';
-import RegisterPage from './pages/RegisterPage';
+import LandingPage from './pages/LandingPage';
 
 import DepartmentsPage from './pages/HR/DepartmentsPage';
 import DesignationsPage from './pages/HR/DesignationsPage';
@@ -31,9 +31,9 @@ export default function App() {
   return (
     <BrowserRouter>
       <Routes>
-        <Route path="/" element={<Navigate to="/login" replace />} />
+        <Route path="/" element={<LandingPage />} />
         <Route path="/login" element={<LoginPage />} />
-        <Route path="/register" element={<RegisterPage />} />
+        <Route path="/register" element={<Navigate to="/#request-onboarding" replace />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/accept-invite" element={<AcceptInvitePage />} />
 

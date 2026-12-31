@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ROLES } from './types';
+import { COMPANY_PLANS, ROLES } from './types';
 
 export const roleSchema = z.enum(ROLES);
 
@@ -303,3 +303,20 @@ export const rejectLeaveRequestSchema = z.object({
   comment: z.string().trim().min(3, 'Rejection reason must be at least 3 characters').max(500),
 });
 export type RejectLeaveRequestInput = z.infer<typeof rejectLeaveRequestSchema>;
+
+export const onboardingRequestSchema = z.object({
+  companyName: z.string().trim().min(2, 'Company name must be at least 2 characters').max(120),
+  officialEmail: z.string().trim().toLowerCase().email('Enter a valid official company email'),
+  adminName: z.string().trim().min(2, 'Admin name must be at least 2 characters').max(100),
+  businessPhone: z.string().trim().min(5, 'Enter a valid business phone').max(30),
+  industry: z.string().trim().max(100).optional().or(z.literal('')),
+  companySize: z.string().trim().max(50).optional().or(z.literal('')),
+  companyWebsite: z.string().trim().max(200).optional().or(z.literal('')),
+  registrationNumber: z
+    .string()
+    .trim()
+    .min(3, 'Enter a valid Registration No. / GSTIN / CIN')
+    .max(60),
+  requestedPlan: z.enum(COMPANY_PLANS).default('GROWTH'),
+});
+export type OnboardingRequestInput = z.infer<typeof onboardingRequestSchema>;

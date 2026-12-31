@@ -70,6 +70,8 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
     '/auth/forgot-password',
     '/auth/reset-password',
     '/auth/accept-invite',
+    '/auth/accept-invite',
+    '/auth/onboarding-requests',
   ].includes(path);
 
   // access token likely expired - try refreshing once before kicking back to login
