@@ -15,7 +15,11 @@ import {
 } from '../controllers/auth.controller';
 import { requireAuth, requireRole } from '../middlewares/rbac.middleware';
 import { submitOnboardingRequestHandler } from '../controllers/onboarding.controller';
-import { getPlatformStatsHandler } from '../controllers/platform.controller';
+import {
+  getPlatformStatsHandler,
+  listPlatformCompaniesHandler,
+  onboardCompanyHandler,
+} from '../controllers/platform.controller';
 
 const router = Router();
 
@@ -45,5 +49,12 @@ router.post(
 );
 
 router.get('/platform/stats', requireAuth, requireRole('SUPER_ADMIN'), getPlatformStatsHandler);
+router.get(
+  '/platform/companies',
+  requireAuth,
+  requireRole('SUPER_ADMIN'),
+  listPlatformCompaniesHandler,
+);
+router.post('/platform/companies', requireAuth, requireRole('SUPER_ADMIN'), onboardCompanyHandler);
 
 export default router;

@@ -320,3 +320,17 @@ export const onboardingRequestSchema = z.object({
   requestedPlan: z.enum(COMPANY_PLANS).default('GROWTH'),
 });
 export type OnboardingRequestInput = z.infer<typeof onboardingRequestSchema>;
+
+export const onboardCompanySchema = z.object({
+  companyName: z.string().trim().min(2, 'Company name must be at least 2 characters').max(120),
+  officialEmail: z.string().trim().toLowerCase().email('Enter a valid official company email'),
+  adminName: z.string().trim().min(2, 'Admin name must be at least 2 characters').max(100),
+  businessPhone: z.string().trim().max(30).optional().or(z.literal('')),
+  industry: z.string().trim().max(100).optional().or(z.literal('')),
+  companySize: z.string().trim().max(50).optional().or(z.literal('')),
+  companyWebsite: z.string().trim().max(200).optional().or(z.literal('')),
+  registrationNumber: z.string().trim().max(60).optional().or(z.literal('')),
+  plan: z.enum(COMPANY_PLANS).default('GROWTH'),
+  subscriptionDays: z.number().int().min(7).max(3650).default(365),
+});
+export type OnboardCompanyInput = z.infer<typeof onboardCompanySchema>;

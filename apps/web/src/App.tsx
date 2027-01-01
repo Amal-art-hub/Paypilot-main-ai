@@ -1,5 +1,6 @@
 import { SUPER_ADMIN_NAV_ITEMS } from './config/superAdminNav';
 import SuperAdminDashboardPage from './pages/SuperAdmin/SuperAdminDashboardPage';
+import SuperAdminCompaniesPage from './pages/SuperAdmin/SuperAdminCompaniesPage';
 
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import DashboardLayout from './components/DashboardLayout';
@@ -54,6 +55,7 @@ export default function App() {
           }
         >
           <Route index element={<SuperAdminDashboardPage />} />
+          <Route path="companies" element={<SuperAdminCompaniesPage />} />
           <Route path="*" element={<Navigate to="/super-admin" replace />} />
         </Route>
 

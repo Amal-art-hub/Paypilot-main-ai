@@ -1,5 +1,9 @@
 import { Queue, Worker, type Job } from 'bullmq';
-import { sendLeaveReviewedEmail, sendUserInviteEmail } from '../utils/mailer';
+import {
+  sendCompanyOnboardingEmail,
+  sendLeaveReviewedEmail,
+  sendUserInviteEmail,
+} from '../utils/mailer';
 
 export const EMAIL_QUEUE_NAME = 'paypilot-email-notifications';
 
@@ -21,9 +25,18 @@ export interface LeaveReviewedEmailPayload {
   reviewerComment?: string;
 }
 
+export interface CompanyOnboardingEmailPayload {
+  toEmail: string;
+  adminName: string;
+  companyName: string;
+  plan: string;
+  temporaryPassword: string;
+}
+
 type EmailJobData =
   | { type: 'USER_INVITE'; payload: UserInviteEmailPayload }
-  | { type: 'LEAVE_REVIEWED'; payload: LeaveReviewedEmailPayload };
+  | { type: 'LEAVE_REVIEWED'; payload: LeaveReviewedEmailPayload }
+  | { type: 'COMPANY_ONBOARDING'; payload: CompanyOnboardingEmailPayload };
 
 function getRedisHost(): string {
   return process.env.REDIS_HOST || '127.0.0.1';
@@ -83,6 +96,31 @@ export async function enqueueInviteEmailJob(payload: UserInviteEmailPayload): Pr
   }
 }
 
+export async function enqueueCompanyOnboardingEmailJob(
+  payload: CompanyOnboardingEmailPayload,
+): Promise<void> {
+  const queue = getEmailQueue();
+  if (!queue) {
+    await sendCompanyOnboardingEmail(payload);
+    return;
+  }
+
+  try {
+    const job = await queue.add('COMPANY_ONBOARDING', {
+      type: 'COMPANY_ONBOARDING',
+      payload,
+    });
+    console.log(
+      `[identity-service][BullMQ Producer] Queued COMPANY_ONBOARDING job #${job.id} for ${payload.toEmail}`,
+    );
+  } catch {
+    console.warn(
+      '[identity-service][BullMQ] Redis unavailable — falling back to direct onboarding email.',
+    );
+    await sendCompanyOnboardingEmail(payload);
+  }
+}
+
 export function startEmailWorker(): void {
   if (process.env.NODE_ENV === 'test' || emailWorker) return;
 
@@ -98,6 +136,8 @@ export function startEmailWorker(): void {
         await sendUserInviteEmail(p.toEmail, p.role, p.otpCode, p.invitedName);
       } else if (job.data.type === 'LEAVE_REVIEWED') {
         await sendLeaveReviewedEmail(job.data.payload);
+      } else if (job.data.type === 'COMPANY_ONBOARDING') {
+        await sendCompanyOnboardingEmail(job.data.payload);
       }
     },
     {
