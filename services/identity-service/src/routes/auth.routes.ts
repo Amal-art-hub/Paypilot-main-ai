@@ -15,6 +15,7 @@ import {
 } from '../controllers/auth.controller';
 import { requireAuth, requireRole } from '../middlewares/rbac.middleware';
 import { submitOnboardingRequestHandler } from '../controllers/onboarding.controller';
+import { getPlatformStatsHandler } from '../controllers/platform.controller';
 
 const router = Router();
 
@@ -42,5 +43,7 @@ router.post(
   requireRole('COMPANY_ADMIN', 'HR_MANAGER'),
   resendUserInviteHandler,
 );
+
+router.get('/platform/stats', requireAuth, requireRole('SUPER_ADMIN'), getPlatformStatsHandler);
 
 export default router;

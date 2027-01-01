@@ -1,8 +1,20 @@
-export const ROLES = ['COMPANY_ADMIN', 'HR_MANAGER', 'FINANCE_MANAGER', 'EMPLOYEE'] as const;
+export const ROLES = [
+  'SUPER_ADMIN',
+  'COMPANY_ADMIN',
+  'HR_MANAGER',
+  'FINANCE_MANAGER',
+  'EMPLOYEE',
+] as const;
 export type Role = (typeof ROLES)[number];
 
 export const COMPANY_PLANS = ['STARTER', 'GROWTH', 'ENTERPRISE'] as const;
 export type CompanyPlan = (typeof COMPANY_PLANS)[number];
+
+export const PLAN_MAX_EMPLOYEES: Record<CompanyPlan, number> = {
+  STARTER: 10,
+  GROWTH: 100,
+  ENTERPRISE: 1000,
+};
 
 export const COMPANY_STATUSES = ['ACTIVE', 'SUSPENDED'] as const;
 export type CompanyStatus = (typeof COMPANY_STATUSES)[number];

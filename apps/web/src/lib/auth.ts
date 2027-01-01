@@ -3,7 +3,7 @@ export interface AuthUser {
   companyId: string;
   name: string;
   email: string;
-  role: 'COMPANY_ADMIN' | 'HR_MANAGER' | 'FINANCE_MANAGER' | 'EMPLOYEE';
+  role: 'SUPER_ADMIN' | 'COMPANY_ADMIN' | 'HR_MANAGER' | 'FINANCE_MANAGER' | 'EMPLOYEE';
 }
 
 export interface AuthSession {
@@ -14,6 +14,8 @@ export interface AuthSession {
 
 export function getRoleHomePath(role: AuthUser['role']): string {
   switch (role) {
+    case 'SUPER_ADMIN':
+      return '/super-admin';
     case 'COMPANY_ADMIN':
       return '/admin';
     case 'HR_MANAGER':

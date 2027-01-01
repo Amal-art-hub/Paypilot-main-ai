@@ -43,7 +43,7 @@ export interface AuthResult {
 
 async function issueAuthSession(user: UserDocument): Promise<AuthResult> {
   const userId = String(user._id);
-  const companyId = String(user.companyId);
+  const companyId = user.companyId ? String(user.companyId) : 'PLATFORM';
   const payload = { userId, companyId, role: user.role };
 
   const token = signAccessToken(payload);

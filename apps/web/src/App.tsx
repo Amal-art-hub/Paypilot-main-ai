@@ -1,3 +1,6 @@
+import { SUPER_ADMIN_NAV_ITEMS } from './config/superAdminNav';
+import SuperAdminDashboardPage from './pages/SuperAdmin/SuperAdminDashboardPage';
+
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import DashboardLayout from './components/DashboardLayout';
 import ProtectedRoute from './components/ProtectedRoute';
@@ -36,6 +39,23 @@ export default function App() {
         <Route path="/register" element={<Navigate to="/#request-onboarding" replace />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/accept-invite" element={<AcceptInvitePage />} />
+
+        {/* Platform Admin Portal */}
+        <Route
+          path="/super-admin"
+          element={
+            <ProtectedRoute allowedRoles={['SUPER_ADMIN']}>
+              <DashboardLayout
+                portalName="Platform Admin"
+                roleLabel="Super Admin"
+                navItems={SUPER_ADMIN_NAV_ITEMS}
+              />
+            </ProtectedRoute>
+          }
+        >
+          <Route index element={<SuperAdminDashboardPage />} />
+          <Route path="*" element={<Navigate to="/super-admin" replace />} />
+        </Route>
 
         <Route
           path="/admin"
