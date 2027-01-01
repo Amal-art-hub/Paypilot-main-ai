@@ -334,3 +334,22 @@ export const onboardCompanySchema = z.object({
   subscriptionDays: z.number().int().min(7).max(3650).default(365),
 });
 export type OnboardCompanyInput = z.infer<typeof onboardCompanySchema>;
+
+export const reviewOnboardingRequestSchema = z
+  .object({
+    action: z.enum(['APPROVE', 'REJECT']),
+    plan: z.enum(COMPANY_PLANS).optional(),
+    subscriptionDays: z.number().int().min(7).max(3650).optional(),
+    reviewNotes: z.string().trim().max(500).optional().or(z.literal('')),
+    rejectionReason: z.string().trim().max(500).optional().or(z.literal('')),
+  })
+  .superRefine((data, ctx) => {
+    if (data.action === 'REJECT' && (data.rejectionReason?.trim().length ?? 0) < 10) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Rejection reason must be at least 10 characters',
+        path: ['rejectionReason'],
+      });
+    }
+  });
+export type ReviewOnboardingRequestInput = z.infer<typeof reviewOnboardingRequestSchema>;

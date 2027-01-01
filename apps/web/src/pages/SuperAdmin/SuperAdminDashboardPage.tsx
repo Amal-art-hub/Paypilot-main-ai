@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { apiRequest } from '../../lib/api';
 
 interface PlatformStats {
@@ -71,15 +72,18 @@ export default function SuperAdminDashboardPage() {
 
       {/* 4 Live Platform KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        <div className="rounded-2xl bg-white border border-gray-100 p-5 shadow-xs">
+        <Link
+          to="/super-admin/companies"
+          className="rounded-2xl bg-white border border-gray-100 hover:border-[#0E836C]/40 hover:shadow-md p-5 shadow-xs transition group block"
+        >
           <p className="text-xs font-medium text-gray-500">Total Companies</p>
           <p className="text-3xl font-bold text-gray-900 mt-2">
             {loading ? '—' : String(stats?.totalCompanies ?? 0).padStart(2, '0')}
           </p>
-          <p className="text-[11px] font-semibold text-[#0E836C] mt-1.5">
-            Registered tenant workspaces
+          <p className="text-[11px] font-semibold text-[#0E836C] group-hover:underline mt-1.5">
+            View registered workspaces →
           </p>
-        </div>
+        </Link>
 
         <div className="rounded-2xl bg-white border border-gray-100 p-5 shadow-xs">
           <p className="text-xs font-medium text-gray-500">Active / Suspended</p>
@@ -97,15 +101,18 @@ export default function SuperAdminDashboardPage() {
           <p className="text-[11px] text-gray-500 mt-1.5">Across all client organizations</p>
         </div>
 
-        <div className="rounded-2xl bg-white border border-gray-100 p-5 shadow-xs">
+        <Link
+          to="/super-admin/requests"
+          className="rounded-2xl bg-white border border-gray-100 hover:border-orange-300 hover:shadow-md p-5 shadow-xs transition group block"
+        >
           <p className="text-xs font-medium text-gray-500">Pending KYB Requests</p>
           <p className="text-3xl font-bold text-orange-600 mt-2">
             {loading ? '—' : String(stats?.pendingOnboardingRequests ?? 0).padStart(2, '0')}
           </p>
-          <p className="text-[11px] font-medium text-orange-600 mt-1.5">
-            Awaiting Platform Admin review
+          <p className="text-[11px] font-medium text-orange-600 group-hover:underline mt-1.5">
+            Review &amp; approve requests →
           </p>
-        </div>
+        </Link>
       </div>
 
       {/* Subscription Plan Breakdown */}

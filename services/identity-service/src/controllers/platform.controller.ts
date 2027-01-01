@@ -1,9 +1,17 @@
 import type { NextFunction, Request, Response } from 'express';
-import { onboardCompanySchema, ValidationError } from '@paypilot/shared';
+import {
+  onboardCompanySchema,
+  reviewOnboardingRequestSchema,
+  UnauthorizedError,
+  ValidationError,
+} from '@paypilot/shared';
+import type { AuthenticatedRequest } from '../middlewares/rbac.middleware';
 import {
   getPlatformStats,
+  listOnboardingRequests,
   listPlatformCompanies,
   onboardCompanyByPlatform,
+  reviewOnboardingRequest,
 } from '../services/platform.service';
 
 export async function getPlatformStatsHandler(
@@ -46,6 +54,43 @@ export async function onboardCompanyHandler(
 
     const result = await onboardCompanyByPlatform(parsed.data);
     res.status(201).json(result);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function listOnboardingRequestsHandler(
+  _req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const requests = await listOnboardingRequests();
+    res.status(200).json({ requests });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function reviewOnboardingRequestHandler(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    if (!req.user) {
+      throw new UnauthorizedError('Authentication required');
+    }
+
+    const parsed = reviewOnboardingRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      const firstMessage = parsed.error.issues[0]?.message || 'Invalid review request data';
+      throw new ValidationError(firstMessage, parsed.error.flatten());
+    }
+
+    const requestId = String(req.params.id || '');
+    const result = await reviewOnboardingRequest(requestId, req.user.userId, parsed.data);
+    res.status(200).json(result);
   } catch (err) {
     next(err);
   }
