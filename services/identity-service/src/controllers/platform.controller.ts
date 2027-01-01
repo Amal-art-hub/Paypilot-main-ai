@@ -3,6 +3,8 @@ import {
   onboardCompanySchema,
   reviewOnboardingRequestSchema,
   UnauthorizedError,
+  updateCompanyPlanSchema,
+  updateCompanyStatusSchema,
   ValidationError,
 } from '@paypilot/shared';
 import type { AuthenticatedRequest } from '../middlewares/rbac.middleware';
@@ -12,6 +14,8 @@ import {
   listPlatformCompanies,
   onboardCompanyByPlatform,
   reviewOnboardingRequest,
+  updateCompanyPlan,
+  updateCompanyStatus,
 } from '../services/platform.service';
 
 export async function getPlatformStatsHandler(
@@ -90,6 +94,46 @@ export async function reviewOnboardingRequestHandler(
 
     const requestId = String(req.params.id || '');
     const result = await reviewOnboardingRequest(requestId, req.user.userId, parsed.data);
+    res.status(200).json(result);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function updateCompanyStatusHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const parsed = updateCompanyStatusSchema.safeParse(req.body);
+    if (!parsed.success) {
+      const firstMessage = parsed.error.issues[0]?.message || 'Invalid status update data';
+      throw new ValidationError(firstMessage, parsed.error.flatten());
+    }
+
+    const companyId = String(req.params.id || '');
+    const result = await updateCompanyStatus(companyId, parsed.data);
+    res.status(200).json(result);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function updateCompanyPlanHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const parsed = updateCompanyPlanSchema.safeParse(req.body);
+    if (!parsed.success) {
+      const firstMessage = parsed.error.issues[0]?.message || 'Invalid plan update data';
+      throw new ValidationError(firstMessage, parsed.error.flatten());
+    }
+
+    const companyId = String(req.params.id || '');
+    const result = await updateCompanyPlan(companyId, parsed.data);
     res.status(200).json(result);
   } catch (err) {
     next(err);

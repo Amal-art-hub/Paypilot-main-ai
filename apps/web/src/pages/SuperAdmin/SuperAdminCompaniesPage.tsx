@@ -25,6 +25,7 @@ const ITEMS_PER_PAGE = 20;
 
 export default function SuperAdminCompaniesPage() {
   const [companies, setCompanies] = useState<PlatformCompany[]>([]);
+  const [nowMs] = useState(() => Date.now());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [banner, setBanner] = useState<string | null>(null);
@@ -46,6 +47,18 @@ export default function SuperAdminCompaniesPage() {
   const [subscriptionDays, setSubscriptionDays] = useState(365);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+
+  // status toggle / suspend confirmation modal state
+  const [suspendTarget, setSuspendTarget] = useState<PlatformCompany | null>(null);
+  const [updatingStatusId, setUpdatingStatusId] = useState<string | null>(null);
+
+  // edit plan & subscription modal state
+  const [planTarget, setPlanTarget] = useState<PlatformCompany | null>(null);
+  const [editPlan, setEditPlan] = useState<CompanyPlan>('GROWTH');
+  const [extendValidity, setExtendValidity] = useState(false);
+  const [editDays, setEditDays] = useState(365);
+  const [savingPlan, setSavingPlan] = useState(false);
+  const [planError, setPlanError] = useState<string | null>(null);
 
   // GET /auth/platform/companies -> loads all registered tenant workspaces
   useEffect(() => {
@@ -113,6 +126,69 @@ export default function SuperAdminCompaniesPage() {
       setFormError(err instanceof Error ? err.message : 'Failed to onboard company');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  // PATCH /auth/platform/companies/:id/status -> suspends (revokes sessions) or reactivates company
+  const handleStatusChange = async (company: PlatformCompany, nextStatus: CompanyStatus) => {
+    setUpdatingStatusId(company.id);
+    setError(null);
+    setBanner(null);
+
+    try {
+      const res = await apiRequest<{ message: string; company: PlatformCompany }>(
+        `/auth/platform/companies/${company.id}/status`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ status: nextStatus }),
+        },
+      );
+      setCompanies((prev) => prev.map((c) => (c.id === res.company.id ? res.company : c)));
+      setBanner(res.message);
+      setSuspendTarget(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update company status');
+    } finally {
+      setUpdatingStatusId(null);
+    }
+  };
+
+  const openEditPlanModal = (company: PlatformCompany) => {
+    setPlanTarget(company);
+    setEditPlan(company.plan);
+    setExtendValidity(false);
+    setEditDays(365);
+    setPlanError(null);
+  };
+
+  // PATCH /auth/platform/companies/:id/plan -> updates tier, seat cap, and optional validity
+  const handlePlanUpdate = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!planTarget) return;
+    setPlanError(null);
+    setBanner(null);
+    setSavingPlan(true);
+
+    try {
+      const body: { plan: CompanyPlan; subscriptionDays?: number } = { plan: editPlan };
+      if (extendValidity) {
+        body.subscriptionDays = Number(editDays);
+      }
+
+      const res = await apiRequest<{ message: string; company: PlatformCompany }>(
+        `/auth/platform/companies/${planTarget.id}/plan`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify(body),
+        },
+      );
+      setCompanies((prev) => prev.map((c) => (c.id === res.company.id ? res.company : c)));
+      setBanner(res.message);
+      setPlanTarget(null);
+    } catch (err) {
+      setPlanError(err instanceof Error ? err.message : 'Failed to update plan');
+    } finally {
+      setSavingPlan(false);
     }
   };
 
@@ -220,18 +296,19 @@ export default function SuperAdminCompaniesPage() {
                 <th className="py-3 px-4">Plan &amp; Seats</th>
                 <th className="py-3 px-4">Validity</th>
                 <th className="py-3 px-4">Status</th>
+                <th className="py-3 px-4 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100 text-xs">
               {loading ? (
                 <tr>
-                  <td colSpan={5} className="py-10 text-center text-gray-400">
+                  <td colSpan={6} className="py-10 text-center text-gray-400">
                     Loading registered companies...
                   </td>
                 </tr>
               ) : paginated.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="py-10 text-center text-gray-400">
+                  <td colSpan={6} className="py-10 text-center text-gray-400">
                     No companies found. Click &ldquo;+ Onboard Company&rdquo; to register one.
                   </td>
                 </tr>
@@ -261,11 +338,36 @@ export default function SuperAdminCompaniesPage() {
                     </td>
                     <td className="py-3.5 px-4 text-gray-600">
                       {c.subscriptionExpiresAt
-                        ? new Date(c.subscriptionExpiresAt).toLocaleDateString('en-IN', {
-                            day: '2-digit',
-                            month: 'short',
-                            year: 'numeric',
-                          })
+                        ? (() => {
+                            const daysLeft = Math.ceil(
+                              (new Date(c.subscriptionExpiresAt).getTime() - nowMs) /
+                                (24 * 60 * 60 * 1000),
+                            );
+                            return (
+                              <div>
+                                <p className="font-medium text-gray-800">
+                                  {new Date(c.subscriptionExpiresAt).toLocaleDateString('en-IN', {
+                                    day: '2-digit',
+                                    month: 'short',
+                                    year: 'numeric',
+                                  })}
+                                </p>
+                                {daysLeft <= 0 ? (
+                                  <span className="inline-flex items-center mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-50 text-red-600">
+                                    EXPIRED
+                                  </span>
+                                ) : daysLeft <= 30 ? (
+                                  <span className="inline-flex items-center mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700">
+                                    {daysLeft}d left · Expiring soon
+                                  </span>
+                                ) : (
+                                  <p className="text-[11px] text-gray-400 mt-0.5">
+                                    {daysLeft} days left
+                                  </p>
+                                )}
+                              </div>
+                            );
+                          })()
                         : 'Standard'}
                     </td>
                     <td className="py-3.5 px-4">
@@ -278,6 +380,36 @@ export default function SuperAdminCompaniesPage() {
                       >
                         {c.status}
                       </span>
+                    </td>
+                    <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => openEditPlanModal(c)}
+                          className="px-2.5 py-1 rounded-lg border border-gray-200 hover:border-[#0E836C] text-gray-700 hover:text-[#0E836C] text-[11px] font-semibold cursor-pointer transition"
+                        >
+                          Edit Plan
+                        </button>
+                        {c.status === 'ACTIVE' ? (
+                          <button
+                            type="button"
+                            disabled={updatingStatusId === c.id}
+                            onClick={() => setSuspendTarget(c)}
+                            className="px-2.5 py-1 rounded-lg border border-red-200 text-red-600 hover:bg-red-50 disabled:opacity-60 text-[11px] font-semibold cursor-pointer transition"
+                          >
+                            Suspend
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={updatingStatusId === c.id}
+                            onClick={() => void handleStatusChange(c, 'ACTIVE')}
+                            className="px-2.5 py-1 rounded-lg border border-[#0E836C] text-[#0E836C] hover:bg-emerald-50 disabled:opacity-60 text-[11px] font-semibold cursor-pointer transition"
+                          >
+                            {updatingStatusId === c.id ? 'Updating...' : 'Activate'}
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -454,7 +586,7 @@ export default function SuperAdminCompaniesPage() {
                   <input
                     type="number"
                     required
-                    min={7}
+                    min={30}
                     max={3650}
                     value={subscriptionDays}
                     onChange={(e) => setSubscriptionDays(Number(e.target.value))}
@@ -477,6 +609,119 @@ export default function SuperAdminCompaniesPage() {
                   className="px-4 py-2 rounded-lg bg-[#0E836C] hover:bg-[#0B6B58] disabled:opacity-60 text-xs font-semibold text-white cursor-pointer"
                 >
                   {submitting ? 'Onboarding...' : 'Create & Send Onboarding Email'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Suspend Company Confirmation Modal */}
+      {suspendTarget && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+            <h2 className="text-lg font-bold text-gray-900">Suspend Company Workspace?</h2>
+            <p className="text-xs text-gray-500 mt-1.5 mb-5 leading-relaxed">
+              Suspending <strong>{suspendTarget.name}</strong> will immediately revoke active
+              refresh sessions and block all users of this organization from signing in until
+              reactivated.
+            </p>
+            <div className="flex justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setSuspendTarget(null)}
+                className="px-4 py-2 rounded-lg border border-gray-200 text-xs font-semibold text-gray-600 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={updatingStatusId === suspendTarget.id}
+                onClick={() => void handleStatusChange(suspendTarget, 'SUSPENDED')}
+                className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 disabled:opacity-60 text-xs font-semibold text-white cursor-pointer"
+              >
+                {updatingStatusId === suspendTarget.id ? 'Suspending...' : 'Confirm Suspend'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Plan & Subscription Validity Modal */}
+      {planTarget && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+            <h2 className="text-lg font-bold text-gray-900">Edit Plan &amp; Subscription</h2>
+            <p className="text-xs text-gray-500 mt-1 mb-4">
+              Update SaaS tier and employee seat limit for <strong>{planTarget.name}</strong>.
+            </p>
+
+            {planError && (
+              <div
+                role="alert"
+                className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700"
+              >
+                {planError}
+              </div>
+            )}
+
+            <form onSubmit={handlePlanUpdate} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">
+                  Subscription Plan *
+                </label>
+                <select
+                  value={editPlan}
+                  onChange={(e) => setEditPlan(e.target.value as CompanyPlan)}
+                  className="w-full px-3 py-2 text-xs border border-gray-200 rounded-lg focus:outline-none focus:border-[#0E836C]"
+                >
+                  <option value="STARTER">Starter (10 seats)</option>
+                  <option value="GROWTH">Growth (100 seats)</option>
+                  <option value="ENTERPRISE">Enterprise (1,000 seats)</option>
+                </select>
+              </div>
+
+              <label className="flex items-center gap-2 text-xs text-gray-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={extendValidity}
+                  onChange={(e) => setExtendValidity(e.target.checked)}
+                  className="rounded border-gray-300 text-[#0E836C]"
+                />
+                <span>Reset subscription validity from today</span>
+              </label>
+
+              {extendValidity && (
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">
+                    Validity (Days) *
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    min={30}
+                    max={3650}
+                    value={editDays}
+                    onChange={(e) => setEditDays(Number(e.target.value))}
+                    className="w-full px-3 py-2 text-xs border border-gray-200 rounded-lg focus:outline-none focus:border-[#0E836C]"
+                  />
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setPlanTarget(null)}
+                  className="px-4 py-2 rounded-lg border border-gray-200 text-xs font-semibold text-gray-600 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingPlan}
+                  className="px-4 py-2 rounded-lg bg-[#0E836C] hover:bg-[#0B6B58] disabled:opacity-60 text-xs font-semibold text-white cursor-pointer"
+                >
+                  {savingPlan ? 'Saving...' : 'Save Changes'}
                 </button>
               </div>
             </form>

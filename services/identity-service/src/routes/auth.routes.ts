@@ -21,6 +21,8 @@ import {
   listPlatformCompaniesHandler,
   onboardCompanyHandler,
   reviewOnboardingRequestHandler,
+  updateCompanyPlanHandler,
+  updateCompanyStatusHandler,
 } from '../controllers/platform.controller';
 
 const router = Router();
@@ -58,6 +60,18 @@ router.get(
   listPlatformCompaniesHandler,
 );
 router.post('/platform/companies', requireAuth, requireRole('SUPER_ADMIN'), onboardCompanyHandler);
+router.patch(
+  '/platform/companies/:id/status',
+  requireAuth,
+  requireRole('SUPER_ADMIN'),
+  updateCompanyStatusHandler,
+);
+router.patch(
+  '/platform/companies/:id/plan',
+  requireAuth,
+  requireRole('SUPER_ADMIN'),
+  updateCompanyPlanHandler,
+);
 router.get(
   '/platform/onboarding-requests',
   requireAuth,

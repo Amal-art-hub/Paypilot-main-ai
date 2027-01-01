@@ -155,6 +155,27 @@ export async function resendEmailOtp(
   };
 }
 
+// blocks disabled users and non-platform users belonging to a suspended company
+async function assertCompanyAndUserActive(user: UserDocument): Promise<void> {
+  if (user.isActive === false) {
+    throw new ForbiddenError('Your account has been disabled. Please contact your company admin.');
+  }
+
+  if (user.role !== 'SUPER_ADMIN' && user.companyId) {
+    const company = await Company.findById(user.companyId).select('status subscriptionExpiresAt');
+    if (company?.status === 'SUSPENDED') {
+      throw new ForbiddenError(
+        'Your organization workspace is currently suspended. Please contact PayPilot support.',
+      );
+    }
+    if (company?.subscriptionExpiresAt && company.subscriptionExpiresAt.getTime() < Date.now()) {
+      throw new ForbiddenError(
+        'Your organization subscription has expired. Please contact PayPilot to renew.',
+      );
+    }
+  }
+}
+
 export async function loginUser(input: LoginInput): Promise<AuthResult> {
   const user = await User.findOne({ email: input.email });
   if (!user) {
@@ -169,6 +190,8 @@ export async function loginUser(input: LoginInput): Promise<AuthResult> {
   if (!user.isVerified) {
     throw new ForbiddenError('Please verify your email OTP before signing in');
   }
+
+  await assertCompanyAndUserActive(user);
 
   return issueAuthSession(user);
 }
@@ -294,6 +317,8 @@ export async function acceptUserInvite(input: AcceptInviteInput): Promise<AuthRe
     throw new ValidationError('Invalid invitation code');
   }
 
+  await assertCompanyAndUserActive(user);
+
   user.passwordHash = await hashPassword(input.password);
   user.isVerified = true;
   user.otpHash = undefined;
@@ -326,6 +351,8 @@ export async function refreshAuthSession(input: RefreshTokenInput): Promise<Auth
   if (user.refreshTokenHash !== hashToken(input.refreshToken)) {
     throw new UnauthorizedError('Invalid or revoked refresh token');
   }
+
+  await assertCompanyAndUserActive(user);
 
   // Rotate refresh token on every refresh for security
   return issueAuthSession(user);

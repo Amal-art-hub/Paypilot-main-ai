@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { COMPANY_PLANS, ROLES } from './types';
+import { COMPANY_PLANS, COMPANY_STATUSES, ROLES } from './types';
 
 export const roleSchema = z.enum(ROLES);
 
@@ -353,3 +353,14 @@ export const reviewOnboardingRequestSchema = z
     }
   });
 export type ReviewOnboardingRequestInput = z.infer<typeof reviewOnboardingRequestSchema>;
+
+export const updateCompanyStatusSchema = z.object({
+  status: z.enum(COMPANY_STATUSES),
+});
+export type UpdateCompanyStatusInput = z.infer<typeof updateCompanyStatusSchema>;
+
+export const updateCompanyPlanSchema = z.object({
+  plan: z.enum(COMPANY_PLANS),
+  subscriptionDays: z.number().int().min(30).max(3650).optional(),
+});
+export type UpdateCompanyPlanInput = z.infer<typeof updateCompanyPlanSchema>;

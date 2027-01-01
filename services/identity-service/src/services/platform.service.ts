@@ -10,6 +10,8 @@ import {
   type OnboardCompanyInput,
   type OnboardingRequestStatus,
   type ReviewOnboardingRequestInput,
+  type UpdateCompanyPlanInput,
+  type UpdateCompanyStatusInput,
 } from '@paypilot/shared';
 import { Company, type CompanyDocument } from '../models/Company';
 import { OnboardingRequest, type OnboardingRequestDocument } from '../models/OnboardingRequest';
@@ -319,5 +321,77 @@ export async function reviewOnboardingRequest(
     message: onboarded.message,
     request: toOnboardingRequestDto(doc),
     company: onboarded.company,
+  };
+}
+
+// loads user count and primary admin metadata for a single company dto
+async function buildCompanyDtoWithMeta(company: CompanyDocument): Promise<PlatformCompanyDto> {
+  const [userCount, adminUser] = await Promise.all([
+    User.countDocuments({ companyId: company._id, role: { $ne: 'SUPER_ADMIN' } }),
+    User.findOne({ companyId: company._id, role: 'COMPANY_ADMIN' }).select('name email'),
+  ]);
+  return toPlatformCompanyDto(
+    company,
+    userCount,
+    adminUser ? { name: adminUser.name, email: adminUser.email } : undefined,
+  );
+}
+
+// suspends or reactivates a tenant workspace and revokes refresh sessions on suspend
+export async function updateCompanyStatus(
+  companyId: string,
+  input: UpdateCompanyStatusInput,
+): Promise<{ message: string; company: PlatformCompanyDto }> {
+  if (!mongoose.isValidObjectId(companyId)) {
+    throw new ValidationError('Invalid company ID');
+  }
+
+  const company = await Company.findById(companyId);
+  if (!company) {
+    throw new NotFoundError('Company not found');
+  }
+
+  company.status = input.status;
+  await company.save();
+
+  if (input.status === 'SUSPENDED') {
+    await User.updateMany({ companyId: company._id }, { $unset: { refreshTokenHash: 1 } });
+  }
+
+  return {
+    message:
+      input.status === 'SUSPENDED'
+        ? `Company "${company.name}" has been suspended. Active sessions revoked.`
+        : `Company "${company.name}" has been reactivated.`,
+    company: await buildCompanyDtoWithMeta(company),
+  };
+}
+
+// updates a company's subscription tier, seat cap, and optional validity window
+export async function updateCompanyPlan(
+  companyId: string,
+  input: UpdateCompanyPlanInput,
+): Promise<{ message: string; company: PlatformCompanyDto }> {
+  if (!mongoose.isValidObjectId(companyId)) {
+    throw new ValidationError('Invalid company ID');
+  }
+
+  const company = await Company.findById(companyId);
+  if (!company) {
+    throw new NotFoundError('Company not found');
+  }
+
+  company.plan = input.plan;
+  company.maxEmployees = PLAN_MAX_EMPLOYEES[input.plan];
+  if (input.subscriptionDays !== undefined) {
+    company.subscriptionExpiresAt = new Date(
+      Date.now() + input.subscriptionDays * 24 * 60 * 60 * 1000,
+    );
+  }
+  await company.save();
+
+  return {
+    message: `Updated "${company.name}" to ${input.plan} plan (up to ${company.maxEmployees} seats).`,
+    company: await buildCompanyDtoWithMeta(company),
   };
 }
